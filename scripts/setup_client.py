@@ -6,7 +6,7 @@ Configures any client machine (Windows, macOS, Linux) to connect to the Bridge.
 Sets up:
   1. CLI Runner (~/.gemini/config/ask_models.py + Windows ask.bat/ask.ps1)
   2. Persistent Bridge Config (~/.gemini/config/bridge_config.json)
-  3. Antigravity Prompt Rules (~/.gemini/config/GEMINI.md & AGENTS.md)
+  3. Antigravity Prompt Rules (~/.gemini/config/GEMINI.md)
   4. Antigravity MCP Server (~/.gemini/config/mcp_config.json)
 """
 
@@ -103,15 +103,17 @@ def main():
             f.write('python "$PSScriptRoot\\ask_models.py" $args\n')
         print(f"✔ Created Windows wrappers: {bat_path} & {ps1_path}")
 
-    # 4. Copy rules to rules/, GEMINI.md, and AGENTS.md
+    # 4. Copy rules to GEMINI.md only and clean up legacy duplicate rule files
     if os.path.isfile(src_rule):
-        shutil.copy2(src_rule, dst_rule)
         shutil.copy2(src_rule, dst_gemini_md)
-        shutil.copy2(src_rule, dst_agents_md)
-        print(f"✔ Configured Antigravity rules in:")
-        print(f"    • {dst_rule}")
-        print(f"    • {dst_gemini_md}")
-        print(f"    • {dst_agents_md}")
+        removed_duplicates = []
+        for legacy_path in (dst_rule, dst_agents_md):
+            if os.path.isfile(legacy_path):
+                os.remove(legacy_path)
+                removed_duplicates.append(legacy_path)
+        print(f"✔ Configured Antigravity rule in: {dst_gemini_md}")
+        for removed in removed_duplicates:
+            print(f"  • Removed duplicate rule file: {removed}")
     else:
         print(f"✖ Error: Could not find {src_rule}", file=sys.stderr)
 
