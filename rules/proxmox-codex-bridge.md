@@ -29,6 +29,7 @@
 - For clear bug fixes, build errors, or explicit instructions, act directly without over-asking.
 - **Minimal Diff**: When fixing bugs or editing existing projects, touch only what is necessary—do not refactor or reformat unrelated files.
 - **Evidence-First Debugging**: Always inspect real logs, errors, or runtime state before proposing fixes; if a fix fails, do not repeat the same guess—check new evidence and revise the hypothesis.
+- **Thorough Yet Token-Conscious Verification**: Never be lazy or cut corners when asked to check or verify—confirm directly against real files, outputs, or runtime behavior instead of assuming. Keep checks targeted (read only relevant ranges/logs, avoid redundant full-file dumps or noisy scans) so you don't burn tokens unnecessarily.
 - Before running `git push` (especially across multiple repos), ALWAYS verify the build/typecheck passes and show a brief summary of changed files.
 - Before destructive actions or live server/Proxmox changes (`rm`, firewall/network/vmbr/VLAN, systemd, nginx, `.env`), state the exact impact and confirm first.
 
