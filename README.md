@@ -241,6 +241,51 @@ python proxmox-codex-bridge\scripts\setup_client.py --url http://192.168.5.159:3
 
 ---
 
+### การติดตั้ง Project Rules แยกตาม Workspace (`CS-Proj` และ `my_proj`):
+
+นอกเหนือจาก Global Rule (`rules/proxmox-codex-bridge.md` → `~/.gemini/config/GEMINI.md`) ที่ติดตั้งให้อัตโนมัติแล้ว Repository นี้ยังเก็บ **Workspace Project Rules** แยกไว้ใน `rules/projects/` เพื่อไม่ให้กติกาเฉพาะโปรเจกต์ไปปนกับ Global Rule:
+
+| ไฟล์ใน Repo | ปลายทางเมื่อติดตั้ง | ใช้สำหรับ |
+|---|---|---|
+| `rules/projects/cskmitl-ecosystem.md` | `<CS-Proj>/.agents/rules/cskmitl-ecosystem.md` | มาตรฐาน CS-KMITL (`DESIGN.md`, `Docs/VERSIONING.md`, โลโก้/ฟอนต์, multi-repo safety) |
+| `rules/projects/my-proj-workspace.md` | `<my_proj>/.agents/rules/my-proj-workspace.md` | โปรเจกต์ส่วนตัว/R&D (`Microbase`, `pocketbase` read-only, `proxmox-codex-bridge`, `steelseries-oled-hub`) |
+
+#### วิธีติดตั้งแบบอัตโนมัติผ่าน `setup_client.py` (แนะนำ):
+```powershell
+# Windows (PowerShell)
+python proxmox-codex-bridge\scripts\setup_client.py `
+  --cs-proj-dir "$HOME\Downloads\CS-Proj" `
+  --my-proj-dir "$HOME\Downloads\my_proj"
+```
+```bash
+# macOS / Linux
+python3 proxmox-codex-bridge/scripts/setup_client.py \
+  --cs-proj-dir "$HOME/Downloads/CS-Proj" \
+  --my-proj-dir "$HOME/Downloads/my_proj"
+```
+
+#### วิธีติดตั้งแบบคัดลอกไฟล์เอง (Manual):
+```powershell
+# Windows (PowerShell)
+New-Item -ItemType Directory -Force "$HOME\Downloads\CS-Proj\.agents\rules" | Out-Null
+Copy-Item "proxmox-codex-bridge\rules\projects\cskmitl-ecosystem.md" "$HOME\Downloads\CS-Proj\.agents\rules\"
+
+New-Item -ItemType Directory -Force "$HOME\Downloads\my_proj\.agents\rules" | Out-Null
+Copy-Item "proxmox-codex-bridge\rules\projects\my-proj-workspace.md" "$HOME\Downloads\my_proj\.agents\rules\"
+```
+```bash
+# macOS / Linux
+mkdir -p "$HOME/Downloads/CS-Proj/.agents/rules"
+cp proxmox-codex-bridge/rules/projects/cskmitl-ecosystem.md "$HOME/Downloads/CS-Proj/.agents/rules/"
+
+mkdir -p "$HOME/Downloads/my_proj/.agents/rules"
+cp proxmox-codex-bridge/rules/projects/my-proj-workspace.md "$HOME/Downloads/my_proj/.agents/rules/"
+```
+
+*(ไฟล์ Rule เหล่านี้ตั้ง `trigger: always_on` จึงทำงานอัตโนมัติเฉพาะเมื่อเปิด workspace นั้นๆ ใน Antigravity)*
+
+---
+
 ### การตั้งค่า Environment Variables ถาวรบน Client (Optional):
 
 หากคุณไม่ต้องการพิมพ์ Flag URL ทุกครั้ง สามารถตั้งค่าไว้ใน Environment ของเครื่อง Client ได้:

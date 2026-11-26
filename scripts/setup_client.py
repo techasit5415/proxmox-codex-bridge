@@ -36,6 +36,8 @@ def main():
     parser.add_argument("--api-key", default="", help="BRIDGE_API_KEY if server authentication is enabled")
     parser.add_argument("--ssh-user", default="root", help="SSH username for MCP server (default: root)")
     parser.add_argument("--skip-mcp", action="store_true", help="Skip Antigravity MCP server configuration")
+    parser.add_argument("--cs-proj-dir", default="", help="Optional path to CS-Proj workspace to install cskmitl-ecosystem.md project rule")
+    parser.add_argument("--my-proj-dir", default="", help="Optional path to my_proj workspace to install my-proj-workspace.md project rule")
     args = parser.parse_args()
 
     bridge_url = args.url.rstrip('/')
@@ -116,6 +118,28 @@ def main():
             print(f"  • Removed duplicate rule file: {removed}")
     else:
         print(f"✖ Error: Could not find {src_rule}", file=sys.stderr)
+
+    # 4.5 Optional Project Rules (.agents/rules/<name>.md)
+    project_rule_targets = [
+        (args.cs_proj_dir, "cskmitl-ecosystem.md"),
+        (args.my_proj_dir, "my-proj-workspace.md"),
+    ]
+    for target_dir, rule_filename in project_rule_targets:
+        if not target_dir:
+            continue
+        expanded_dir = os.path.abspath(os.path.expanduser(target_dir))
+        src_proj_rule = os.path.join(repo_root, "rules", "projects", rule_filename)
+        if not os.path.isfile(src_proj_rule):
+            print(f"✖ Error: Could not find project rule {src_proj_rule}", file=sys.stderr)
+            continue
+        if not os.path.isdir(expanded_dir):
+            print(f"⚠ Warning: Target workspace directory not found, skipping {rule_filename}: {expanded_dir}")
+            continue
+        dst_proj_rules_dir = os.path.join(expanded_dir, ".agents", "rules")
+        os.makedirs(dst_proj_rules_dir, exist_ok=True)
+        dst_proj_rule = os.path.join(dst_proj_rules_dir, rule_filename)
+        shutil.copy2(src_proj_rule, dst_proj_rule)
+        print(f"✔ Installed Project Rule to: {dst_proj_rule}")
 
     # 5. Configure Antigravity MCP Server (mcp_config.json)
     if not args.skip_mcp:
