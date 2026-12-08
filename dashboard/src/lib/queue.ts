@@ -1,4 +1,5 @@
 import Redis from 'ioredis';
+import { building } from '$app/environment';
 import fs from 'fs';
 import path from 'path';
 import type { TaskJobData, TaskJobStatus, TaskRecord, TaskAttachmentInput, TaskAttachmentMeta } from './types';
@@ -449,7 +450,7 @@ export async function recoverOrphanedTasks() {
 
 // Redis Job Queue Background Worker
 export function startTaskWorker() {
-	if (isWorkerRunning) return;
+	if (building || isWorkerRunning) return;
 	isWorkerRunning = true;
 	console.log('[Redis Job Queue] Dedicated Worker started. Monitoring tasks:queue...');
 
