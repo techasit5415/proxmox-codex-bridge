@@ -563,7 +563,7 @@ class ProxmoxBridgeSidebarProvider implements vscode.WebviewViewProvider {
       const body = document.createElement('div');
       body.textContent = text;
       div.appendChild(body);
-      if (cls === 'ai' && (text.includes('<<<SEARCH') || /(?:^|\n)(?:patch|file):[^\n]+/.test(text))) {
+      if (cls === 'ai' && (text.includes('<<<SEARCH') || /(?:^|\\n)(?:patch|file):[^\\n]+/.test(text))) {
         const bar = document.createElement('div');
         bar.style.cssText = 'display:flex; gap:6px; margin-top:8px; padding-top:6px; border-top:1px solid var(--vscode-panel-border);';
         const diffBtn = document.createElement('button');
