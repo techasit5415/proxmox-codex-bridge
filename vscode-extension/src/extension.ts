@@ -639,34 +639,40 @@ class ProxmoxBridgeSidebarProvider implements vscode.WebviewViewProvider {
 
     function renderMarkdown(md) {
       const codeBlocks = [];
-      let text = String(md || '').replace(/\x60\x60\x60([a-zA-Z0-9_-]*)\r?\n([\s\S]*?)\x60\x60\x60/g, (_, lang, code) => {
+      const fenceRe = new RegExp('\\x60\\x60\\x60([a-zA-Z0-9_-]*)\\r?\\n([\\s\\S]*?)\\x60\\x60\\x60', 'g');
+      let text = String(md || '').replace(fenceRe, (_, lang, code) => {
         const idx = codeBlocks.length;
         codeBlocks.push('<pre><code>' + escapeHtml(code.trimEnd()) + '</code></pre>');
         return '@@CODEBLOCK_' + idx + '@@';
       });
       text = escapeHtml(text);
-      text = text.replace(/\x60([^\x60]+)\x60/g, '<code>$1</code>');
-      text = text.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
-      text = text.replace(/\*([^*]+)\*/g, '<em>$1</em>');
-      const lines = text.split(/\r?\n/);
+      text = text.replace(new RegExp('\\x60([^\\x60]+)\\x60', 'g'), '<code>$1</code>');
+      text = text.replace(new RegExp('\\*\\*([^*]+)\\*\\*', 'g'), '<strong>$1</strong>');
+      text = text.replace(new RegExp('\\*([^*]+)\\*', 'g'), '<em>$1</em>');
+      const lines = text.split(new RegExp('\\r?\\n'));
       const out = [];
       let inList = false;
+      const cbRe = new RegExp('^@@CODEBLOCK_\\d+@@$');
+      const h3Re = new RegExp('^###\\s+');
+      const h2Re = new RegExp('^##\\s+');
+      const h1Re = new RegExp('^#\\s+');
+      const liRe = new RegExp('^[-*]\\s+');
       for (const line of lines) {
-        if (/^@@CODEBLOCK_\d+@@$/.test(line.trim())) {
+        if (cbRe.test(line.trim())) {
           if (inList) { out.push('</ul>'); inList = false; }
           out.push(line.trim());
-        } else if (/^###\s+/.test(line)) {
+        } else if (h3Re.test(line)) {
           if (inList) { out.push('</ul>'); inList = false; }
-          out.push('<h3>' + line.replace(/^###\s+/, '') + '</h3>');
-        } else if (/^##\s+/.test(line)) {
+          out.push('<h3>' + line.replace(h3Re, '') + '</h3>');
+        } else if (h2Re.test(line)) {
           if (inList) { out.push('</ul>'); inList = false; }
-          out.push('<h2>' + line.replace(/^##\s+/, '') + '</h2>');
-        } else if (/^#\s+/.test(line)) {
+          out.push('<h2>' + line.replace(h2Re, '') + '</h2>');
+        } else if (h1Re.test(line)) {
           if (inList) { out.push('</ul>'); inList = false; }
-          out.push('<h1>' + line.replace(/^#\s+/, '') + '</h1>');
-        } else if (/^[-*]\s+/.test(line)) {
+          out.push('<h1>' + line.replace(h1Re, '') + '</h1>');
+        } else if (liRe.test(line)) {
           if (!inList) { out.push('<ul>'); inList = true; }
-          out.push('<li>' + line.replace(/^[-*]\s+/, '') + '</li>');
+          out.push('<li>' + line.replace(liRe, '') + '</li>');
         } else if (line.trim() === '') {
           if (inList) { out.push('</ul>'); inList = false; }
         } else {
