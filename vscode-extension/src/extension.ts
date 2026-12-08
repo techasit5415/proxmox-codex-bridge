@@ -1,5 +1,19 @@
 import * as vscode from 'vscode';
 
+const IMAGE_TYPES: Readonly<Record<string, string>> = {
+	png: 'image/png',
+	jpg: 'image/jpeg',
+	jpeg: 'image/jpeg',
+	webp: 'image/webp',
+	gif: 'image/gif'
+};
+
+interface ImageAttachment {
+	name: string;
+	mimeType: string;
+	contentBase64: string;
+}
+
 interface BridgeConfig {
 	baseUrl: string;
 	apiKey: string;
@@ -58,7 +72,8 @@ async function pollTaskResult(
 async function submitAndAwaitTask(
 	prompt: string,
 	provider: string,
-	onStage?: (stage: string) => void
+	onStage?: (stage: string) => void,
+	attachments?: ImageAttachment[]
 ): Promise<{ reply: string; diff: string; raw: any }> {
 	const cfg = getConfig();
 	if (onStage) onStage(`Submitting to ${provider}...`);
@@ -68,7 +83,8 @@ async function submitAndAwaitTask(
 		body: JSON.stringify({
 			workspace: cfg.defaultWorkspace,
 			prompt,
-			provider
+			provider,
+			attachments
 		})
 	});
 	const submitData: any = await submitRes.json();
@@ -192,7 +208,7 @@ class ProxmoxBridgeSidebarProvider implements vscode.WebviewViewProvider {
 			} else if (msg.type === 'attachFiles') {
 				const uris = await vscode.workspace.findFiles(
 					'**/*',
-					'{**/node_modules/**,**/.git/**,**/dist/**,**/build/**,**/.svelte-kit/**,**/*.png,**/*.jpg,**/*.pdf,**/*.zip,**/*.lock}',
+					'{**/node_modules/**,**/.git/**,**/dist/**,**/build/**,**/.svelte-kit/**,**/*.pdf,**/*.zip,**/*.lock}',
 					200
 				);
 				if (uris.length === 0) {
@@ -209,16 +225,25 @@ class ProxmoxBridgeSidebarProvider implements vscode.WebviewViewProvider {
 				});
 				if (!picked || picked.length === 0) return;
 
-				const attached: Array<{ name: string; content: string }> = [];
+				const attached: Array<{ name: string; content: string } | ImageAttachment> = [];
 				for (const item of picked) {
 					try {
+						const extension = item.uri.path.split('.').pop()?.toLowerCase() || '';
+						const mimeType = IMAGE_TYPES[extension];
+						if (typeof mimeType === 'string') {
+							const bytes = await vscode.workspace.fs.readFile(item.uri);
+							attached.push({ name: item.label, mimeType, contentBase64: Buffer.from(bytes).toString('base64') });
+							continue;
+						}
 						const doc = await vscode.workspace.openTextDocument(item.uri);
 						const content = doc.getText().slice(0, 12000);
 						attached.push({
 							name: item.label,
 							content: `File: \`${item.label}\`\n\`\`\`${doc.languageId}\n${content}\n\`\`\``
 						});
-					} catch {}
+					} catch {
+						void vscode.window.showWarningMessage(`Could not attach ${item.label}.`);
+					}
 				}
 				if (attached.length > 0) {
 					webviewView.webview.postMessage({
@@ -233,6 +258,11 @@ class ProxmoxBridgeSidebarProvider implements vscode.WebviewViewProvider {
 				let userText = String(msg.prompt || '').trim();
 				const provider = String(msg.provider || getConfig().defaultProvider);
 				const includeWorkspace = Boolean(msg.includeWorkspace);
+				const attachments = Array.isArray(msg.images) ? (msg.images as ImageAttachment[]).map((image) => ({
+					name: image.name.split(/[\\/]/).pop()!.replace(/[^\p{L}\p{N}._ -]/gu, '_'),
+					mimeType: image.mimeType,
+					contentBase64: image.contentBase64
+				})) : undefined;
 				if (!userText) return;
 
 				await this._context.globalState.update('lastProvider', provider);
@@ -255,7 +285,7 @@ class ProxmoxBridgeSidebarProvider implements vscode.WebviewViewProvider {
 				try {
 					const { reply, diff } = await submitAndAwaitTask(contextualPrompt, provider, (stage) => {
 						webviewView.webview.postMessage({ type: 'stage', stage });
-					});
+					}, attachments);
 					const fullText = diff && diff !== '(No files modified)' ? `${reply}\n\n--- Git Diff ---\n${diff}` : reply;
 					this._history.push({ role: 'assistant', text: fullText, meta: provider });
 					await this._context.globalState.update('chatMessages', this._history.slice(-30));
@@ -584,6 +614,8 @@ class ProxmoxBridgeSidebarProvider implements vscode.WebviewViewProvider {
       vscode.postMessage({ type: 'openHistory' });
     });
     let attachedFiles = [];
+    let pastedImageCount = 0;
+    let pendingImageReads = 0;
     let activeFile = null;
     let includeActiveFile = true;
 
@@ -789,6 +821,10 @@ class ProxmoxBridgeSidebarProvider implements vscode.WebviewViewProvider {
     function send() {
       let prompt = promptInput.value.trim();
       if (!prompt || sendBtn.disabled) return;
+      if (pendingImageReads) {
+        statusEl.textContent = 'Wait for the pasted image to finish loading.';
+        return;
+      }
       slashMenu.style.display = 'none';
       if (prompt === '/clear') {
         promptInput.value = '';
@@ -812,11 +848,21 @@ class ProxmoxBridgeSidebarProvider implements vscode.WebviewViewProvider {
         ? '\\n📎 ' + filesToSend.map((f) => f.name).join(', ')
         : '\\n📁 Whole Project Context';
       const displayPrompt = prompt + fileNamesLabel;
+      const images = filesToSend.filter((f) => f.contentBase64);
+      if (images.length > 15) {
+        statusEl.textContent = 'You can send up to 15 images per message.';
+        return;
+      }
+      if (images.reduce((total, image) => total + image.contentBase64.length, 0) > 48 * 1024 * 1024) {
+        statusEl.textContent = 'The images are too large to upload together.';
+        return;
+      }
       if (matchedCmd && matchedCmd.expand) {
         prompt = matchedCmd.expand + prompt.slice(matchedCmd.cmd.length).trim();
       }
       if (filesToSend.length > 0) {
-        prompt = prompt + '\\n\\n' + filesToSend.map((f) => f.content).join('\\n\\n');
+        const textContext = filesToSend.filter((f) => f.content).map((f) => f.content);
+        if (textContext.length) prompt += '\\n\\n' + textContext.join('\\n\\n');
         attachedFiles = [];
         renderAttachedChips();
       }
@@ -824,10 +870,38 @@ class ProxmoxBridgeSidebarProvider implements vscode.WebviewViewProvider {
       promptInput.value = '';
       sendBtn.disabled = true;
       statusEl.textContent = 'กำลังประมวลผล...';
-      vscode.postMessage({ type: 'sendPrompt', prompt, provider: modelSelect.value, includeWorkspace });
+      vscode.postMessage({ type: 'sendPrompt', prompt, provider: modelSelect.value, includeWorkspace, images });
     }
 
     sendBtn.addEventListener('click', send);
+    promptInput.addEventListener('paste', async (e) => {
+      const images = Array.from(e.clipboardData?.files || []).filter((file) =>
+        ['image/png', 'image/jpeg', 'image/webp', 'image/gif'].includes(file.type)
+      );
+      if (!images.length) return;
+      e.preventDefault();
+      pendingImageReads++;
+      try {
+        const pasted = await Promise.all(images.map((file) => new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          const extension = file.type.split('/')[1];
+          const name = 'clipboard-' + (++pastedImageCount) + '.' + extension;
+          reader.onload = () => resolve({
+            name,
+            mimeType: file.type,
+            contentBase64: reader.result.split(',')[1]
+          });
+          reader.onerror = () => reject(reader.error);
+          reader.readAsDataURL(file);
+        })));
+        attachedFiles.push(...pasted);
+        renderAttachedChips();
+      } catch {
+        statusEl.textContent = 'Could not read the pasted image.';
+      } finally {
+        pendingImageReads--;
+      }
+    });
     promptInput.addEventListener('keydown', (e) => {
       if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
         e.preventDefault();
