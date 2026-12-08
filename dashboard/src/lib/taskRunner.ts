@@ -1217,13 +1217,18 @@ If the provided Attached Document Content, Workspace Snapshot, or Pre-Fetched We
 
 If you already have enough information, answer the user's request directly and thoroughly without outputting [TOOL:...] lines.`;
 
+	const isThaiPrompt = /[\u0E00-\u0E7F]/.test(prompt);
+	const languageRule = isThaiPrompt
+		? '\n\n=== STRICT LANGUAGE RULE ===\nThe user asked in Thai. You MUST write your ENTIRE final response in natural, clear Thai (ภาษาไทย). Do NOT reply in English (except for code, file paths, or technical terms).'
+		: '\n\n=== LANGUAGE RULE ===\nAlways respond in the same language as the user prompt.';
+
 	const systemPrompt = taskType === 'general'
 		? `You are an expert AI Software Architect, Document Auditor, Advisor, and Analyst running on the Proxmox Multi-Agent Bridge.
-Provide a clear, accurate, evidence-based, and comprehensive response in the requested language (e.g. Thai).
+Provide a clear, accurate, evidence-based, and comprehensive response.
 Base your analysis strictly on the real Attached Document Content, Workspace Snapshot, Pre-Fetched Web Content, and any Tool results. Never guess or hallucinate contents.
 Do NOT output file: blocks or modify files unless explicitly asked to write files.
-${toolInstructions}`
-		: buildLocalCoderSystemPrompt(toolInstructions);
+${toolInstructions}${languageRule}`
+		: `${buildLocalCoderSystemPrompt(toolInstructions)}${languageRule}`;
 
 	const contextSections: string[] = [];
 	if (attachmentContext) {
@@ -1310,7 +1315,7 @@ ${toolInstructions}`
 			messages.push({ role: 'assistant', content: step.reply });
 			messages.push({
 				role: 'user',
-				content: `${toolResults.join('\n\n')}\n\nContinue with the user's task based on these tool results. ${turn >= maxTurns - 2 ? 'Provide your complete final response now without further [TOOL:...] commands.' : 'You may call more tools if needed, or output your final edits/answer.'}`
+				content: `${toolResults.join('\n\n')}\n\nContinue with the user's task based on these tool results. ${isThaiPrompt ? 'IMPORTANT: Answer in Thai (ภาษาไทย) only. ' : ''}${turn >= maxTurns - 2 ? 'Provide your complete final response now without further [TOOL:...] commands.' : 'You may call more tools if needed, or output your final edits/answer.'}`
 			});
 		}
 	};
