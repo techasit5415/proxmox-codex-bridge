@@ -638,54 +638,64 @@ class ProxmoxBridgeSidebarProvider implements vscode.WebviewViewProvider {
     }
 
     function renderMarkdown(md) {
-      const codeBlocks = [];
-      const fenceRe = new RegExp('\\x60\\x60\\x60([a-zA-Z0-9_-]*)\\r?\\n([\\s\\S]*?)\\x60\\x60\\x60', 'g');
-      let text = String(md || '').replace(fenceRe, (_, lang, code) => {
-        const idx = codeBlocks.length;
-        codeBlocks.push('<pre><code>' + escapeHtml(code.trimEnd()) + '</code></pre>');
-        return '@@CODEBLOCK_' + idx + '@@';
-      });
-      text = escapeHtml(text);
-      text = text.replace(new RegExp('\\x60([^\\x60]+)\\x60', 'g'), '<code>$1</code>');
-      text = text.replace(new RegExp('\\*\\*([^*]+)\\*\\*', 'g'), '<strong>$1</strong>');
-      text = text.replace(new RegExp('\\*([^*]+)\\*', 'g'), '<em>$1</em>');
-      const lines = text.split(new RegExp('\\r?\\n'));
-      const out = [];
-      let inList = false;
-      const cbRe = new RegExp('^@@CODEBLOCK_\\d+@@$');
-      const h3Re = new RegExp('^###\\s+');
-      const h2Re = new RegExp('^##\\s+');
-      const h1Re = new RegExp('^#\\s+');
-      const liRe = new RegExp('^[-*]\\s+');
-      for (const line of lines) {
-        if (cbRe.test(line.trim())) {
-          if (inList) { out.push('</ul>'); inList = false; }
-          out.push(line.trim());
-        } else if (h3Re.test(line)) {
-          if (inList) { out.push('</ul>'); inList = false; }
-          out.push('<h3>' + line.replace(h3Re, '') + '</h3>');
-        } else if (h2Re.test(line)) {
-          if (inList) { out.push('</ul>'); inList = false; }
-          out.push('<h2>' + line.replace(h2Re, '') + '</h2>');
-        } else if (h1Re.test(line)) {
-          if (inList) { out.push('</ul>'); inList = false; }
-          out.push('<h1>' + line.replace(h1Re, '') + '</h1>');
-        } else if (liRe.test(line)) {
-          if (!inList) { out.push('<ul>'); inList = true; }
-          out.push('<li>' + line.replace(liRe, '') + '</li>');
-        } else if (line.trim() === '') {
-          if (inList) { out.push('</ul>'); inList = false; }
-        } else {
-          if (inList) { out.push('</ul>'); inList = false; }
-          out.push('<p>' + line + '</p>');
+      try {
+        const BT = String.fromCharCode(96);
+        const fence = BT + BT + BT;
+        const codeBlocks = [];
+        const parts = String(md || '').split(fence);
+        let text = '';
+        for (let i = 0; i < parts.length; i++) {
+          if (i % 2 === 1) {
+            const firstNl = parts[i].indexOf(String.fromCharCode(10));
+            const code = firstNl >= 0 ? parts[i].slice(firstNl + 1) : parts[i];
+            const idx = codeBlocks.length;
+            codeBlocks.push('<pre><code>' + escapeHtml(code.trimEnd()) + '</code></pre>');
+            text += '@@CODEBLOCK_' + idx + '@@';
+          } else {
+            text += parts[i];
+          }
         }
+        text = escapeHtml(text);
+        text = text.replace(new RegExp(BT + '([^' + BT + ']+)' + BT, 'g'), '<code>$1</code>');
+        text = text.replace(new RegExp('[*][*]([^*]+)[*][*]', 'g'), '<strong>$1</strong>');
+        text = text.replace(new RegExp('[*]([^*]+)[*]', 'g'), '<em>$1</em>');
+        const lines = text.split(String.fromCharCode(10));
+        const out = [];
+        let inList = false;
+        for (const rawLine of lines) {
+          const line = rawLine.replace(String.fromCharCode(13), '');
+          const trimmed = line.trim();
+          if (trimmed.startsWith('@@CODEBLOCK_') && trimmed.endsWith('@@')) {
+            if (inList) { out.push('</ul>'); inList = false; }
+            out.push(trimmed);
+          } else if (trimmed.startsWith('### ')) {
+            if (inList) { out.push('</ul>'); inList = false; }
+            out.push('<h3>' + trimmed.slice(4) + '</h3>');
+          } else if (trimmed.startsWith('## ')) {
+            if (inList) { out.push('</ul>'); inList = false; }
+            out.push('<h2>' + trimmed.slice(3) + '</h2>');
+          } else if (trimmed.startsWith('# ')) {
+            if (inList) { out.push('</ul>'); inList = false; }
+            out.push('<h1>' + trimmed.slice(2) + '</h1>');
+          } else if (trimmed.startsWith('- ') || trimmed.startsWith('* ')) {
+            if (!inList) { out.push('<ul>'); inList = true; }
+            out.push('<li>' + trimmed.slice(2) + '</li>');
+          } else if (trimmed === '') {
+            if (inList) { out.push('</ul>'); inList = false; }
+          } else {
+            if (inList) { out.push('</ul>'); inList = false; }
+            out.push('<p>' + line + '</p>');
+          }
+        }
+        if (inList) out.push('</ul>');
+        let html = out.join('');
+        codeBlocks.forEach((blk, idx) => {
+          html = html.replace('@@CODEBLOCK_' + idx + '@@', blk);
+        });
+        return html;
+      } catch (e) {
+        return '<p>' + escapeHtml(String(md || '')) + '</p>';
       }
-      if (inList) out.push('</ul>');
-      let html = out.join('');
-      codeBlocks.forEach((blk, idx) => {
-        html = html.replace('@@CODEBLOCK_' + idx + '@@', blk);
-      });
-      return html;
     }
 
     function addMsg(cls, text, meta) {
