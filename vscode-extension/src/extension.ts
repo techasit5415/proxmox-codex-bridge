@@ -136,7 +136,7 @@ class ProxmoxBridgeSidebarProvider implements vscode.WebviewViewProvider {
 			} else if (msg.type === 'openHistory') {
 				try {
 					const cfg = getConfig();
-					const res = await fetch(`${cfg.baseUrl}/api/history?limit=25`, {
+					const res = await fetch(`${cfg.baseUrl}/api/history?summary=true`, {
 						headers: buildHeaders(cfg.apiKey)
 					});
 					const data: any = await res.json();
