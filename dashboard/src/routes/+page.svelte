@@ -147,6 +147,25 @@
 		provider = starterProvider;
 	}
 
+	async function handleFollowUp(followUpMessage: string) {
+		const prevReply =
+			consensusResult?.finalSolution?.logs ||
+			singleResult?.logs ||
+			dualDeepSeek?.logs ||
+			dualCodex?.logs ||
+			'';
+		const cleanPrevReply = prevReply.replace(/<think>[\s\S]*?<\/think>/gi, '').trim().slice(0, 2800);
+		const prevPrompt = (prompt || '').trim().slice(0, 600);
+
+		const contextualPrompt = prevPrompt || cleanPrevReply
+			? `[Previous Turn]\nUser: ${prevPrompt}\nAssistant: ${cleanPrevReply}\n\n[Follow-up Request]\n${followUpMessage}`
+			: followUpMessage;
+
+		prompt = contextualPrompt;
+		selectedTaskId = null;
+		await executeTask();
+	}
+
 	async function fetchHistory(autoSelectLatest = false) {
 		isLoadingHistory = true;
 		try {
@@ -655,8 +674,10 @@
 				{taskBadge} 
 				{taskBadgeType}
 				recentHistory={history}
+				{isExecuting}
 				onApplyStarter={handleApplyStarter}
 				onSelectHistoryTask={selectHistoryTask}
+				onFollowUp={handleFollowUp}
 			/>
 		</main>
 	</div>

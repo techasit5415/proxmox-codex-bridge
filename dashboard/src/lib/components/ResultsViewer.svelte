@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { Brain, Search, Copy, Check, FileCode, Download, ShieldCheck, ShieldAlert, Sparkles, Globe, Layers, Code, Clock, ArrowRight } from 'lucide-svelte';
+	import { Brain, Search, Copy, Check, FileCode, Download, ShieldCheck, ShieldAlert, Sparkles, Globe, Layers, Code, Clock, ArrowRight, Send, MessageSquarePlus } from 'lucide-svelte';
 	import type { TaskResult, WorkspaceDetails, ConsensusData, TestEvidence, TaskRecord, ProviderMode, TaskBadgeType, ResultsActiveTab } from '../types';
 	import { fmtTokens, getNetTokens } from '../types';
 	import DualCompareView from './DualCompareView.svelte';
@@ -16,8 +16,10 @@
 		taskBadge: string;
 		taskBadgeType: TaskBadgeType;
 		recentHistory?: TaskRecord[];
+		isExecuting?: boolean;
 		onApplyStarter?: (starterPrompt: string, starterProvider: ProviderMode) => void;
 		onSelectHistoryTask?: (item: TaskRecord) => void;
+		onFollowUp?: (message: string) => void;
 	}
 
 	let {
@@ -30,9 +32,20 @@
 		taskBadge,
 		taskBadgeType,
 		recentHistory = [],
+		isExecuting = false,
 		onApplyStarter,
-		onSelectHistoryTask
+		onSelectHistoryTask,
+		onFollowUp
 	}: Props = $props();
+
+	let followUpInput = $state<string>('');
+
+	function submitFollowUp() {
+		const msg = followUpInput.trim();
+		if (!msg || isExecuting || !onFollowUp) return;
+		followUpInput = '';
+		onFollowUp(msg);
+	}
 
 	let activeTab = $state<ResultsActiveTab>('thoughts');
 	let activeModelView = $state<'split' | 'codex' | 'deepseek'>('split');
@@ -529,4 +542,28 @@
 			{/if}
 		{/if}
 	</div>
+
+	<!-- Continue Chat / Follow-up Bar -->
+	{#if (singleResult || dualCodex || consensusResult) && onFollowUp}
+		<div class="border-t border-zinc-800/90 bg-zinc-900/60 px-4 py-3 flex items-center gap-2.5 font-sans">
+			<MessageSquarePlus class="size-4 text-indigo-400 shrink-0" strokeWidth={1.5} />
+			<input
+				type="text"
+				bind:value={followUpInput}
+				onkeydown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); submitFollowUp(); } }}
+				disabled={isExecuting}
+				placeholder="ถามต่อหรือสั่งแก้เพิ่มจากผลลัพธ์นี้... (กด Enter เพื่อส่ง)"
+				class="flex-1 bg-zinc-950 border border-zinc-800 focus:border-indigo-500/60 rounded-lg px-3 py-1.5 text-xs text-zinc-100 placeholder:text-zinc-500 focus:outline-none disabled:opacity-50"
+			/>
+			<button
+				type="button"
+				onclick={submitFollowUp}
+				disabled={isExecuting || !followUpInput.trim()}
+				class="h-8 px-3.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:bg-zinc-800 disabled:text-zinc-600 text-white text-xs font-medium transition-colors flex items-center gap-1.5 cursor-pointer shrink-0"
+			>
+				<Send class="size-3" strokeWidth={1.5} />
+				<span>ส่งต่อ</span>
+			</button>
+		</div>
+	{/if}
 </div>
