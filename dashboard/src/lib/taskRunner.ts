@@ -6,6 +6,13 @@ import { saveTaskToHistory } from './history';
 import { detectTaskType, extractThoughtAndBody } from './types';
 import type { AIModelConfig, TaskResult, TestEvidence, TaskJobData, TaskAttachmentMeta } from './types';
 import { getModels } from './models';
+import {
+	grepWorkspaceCode,
+	selectPromptRelevantFiles,
+	applyLocalCodeEdits,
+	buildLocalCoderSystemPrompt,
+	buildSelfRepairPrompt
+} from './localCodeEngine';
 
 const execAsync = util.promisify(exec);
 export const WORKSPACES_DIR = '/opt/agent-bridge/workspaces';
@@ -720,7 +727,7 @@ export function safeReadWorkspaceFile(runDir: string, relFilePath: string, maxCh
  * Builds a rich Workspace Context Snapshot (file tree + README.md + key manifest & code files)
  * so DeepSeek R1 immediately sees real repository contents without guessing.
  */
-export async function buildWorkspaceSnapshot(runDir: string, maxTotalChars = 10000): Promise<string> {
+export async function buildWorkspaceSnapshot(runDir: string, maxTotalChars = 10000, prompt = ''): Promise<string> {
 	let fileList: string[] = [];
 	try {
 		const { stdout } = await execAsync('git ls-files', { cwd: runDir, env: getSanitizedEnv() });
@@ -746,6 +753,13 @@ export async function buildWorkspaceSnapshot(runDir: string, maxTotalChars = 100
 	];
 
 	const selectedFiles: string[] = [];
+	// 1. Prompt-referenced files get highest priority for coding accuracy
+	if (prompt) {
+		for (const rel of selectPromptRelevantFiles(fileList, prompt, 6)) {
+			if (!selectedFiles.includes(rel)) selectedFiles.push(rel);
+		}
+	}
+	// 2. Standard project manifest/entry files
 	for (const pName of priorityNames) {
 		if (fileList.includes(pName) && !selectedFiles.includes(pName)) {
 			selectedFiles.push(pName);
@@ -1150,22 +1164,26 @@ export async function runDeepSeekTask(
 	}
 
 	const taskType = detectTaskType(prompt);
-	const workspaceSnapshot = await buildWorkspaceSnapshot(runDir, attachmentContext ? 4000 : 10000);
+	const workspaceSnapshot = await buildWorkspaceSnapshot(runDir, attachmentContext ? 4000 : 12000, prompt);
 
 	const toolInstructions = `
 === AGENTIC TOOLS AVAILABLE (EXECUTED BY PROXMOX BRIDGE) ===
-You have live access to the workspace files (including uploaded files & per-page PDF extractions in \`attachments/\`) and the internet via the Proxmox Bridge!
-If the provided Attached Document Content, Workspace Snapshot, or Pre-Fetched Web Content below is not enough and you need to inspect specific pages (e.g. \`attachments/<filename>_pages/page_018.txt\`) or search the internet before answering, output one or more tool commands on their own line:
+You have live access to the workspace files (including uploaded files & per-page PDF extractions in \`attachments/\`), code search, test runner, and the internet via the Proxmox Bridge!
+If the provided Attached Document Content, Workspace Snapshot, or Pre-Fetched Web Content below is not enough, output one or more tool commands on their own line:
+- To search code/symbols across the workspace:
+  [TOOL:GREP_SEARCH] functionName or regex
 - To read a specific file or extracted PDF page in the workspace:
-  [TOOL:READ_FILE] attachments/example.pdf_pages/page_001.txt
+  [TOOL:READ_FILE] src/path/to/file.ts
 - To list files in a subdirectory:
-  [TOOL:LIST_FILES] attachments
+  [TOOL:LIST_FILES] src
+- To run the automated test/syntax check gate on the workspace:
+  [TOOL:RUN_TEST]
 - To search the internet (DuckDuckGo):
   [TOOL:WEB_SEARCH] your search query
 - To fetch a specific web page URL:
   [TOOL:FETCH_URL] https://example.com/page
 
-If you already have enough information in the Attached Document Content, Workspace Snapshot, and Pre-Fetched Web Content below, answer the user's request directly and thoroughly without outputting [TOOL:...] lines.`;
+If you already have enough information, answer the user's request directly and thoroughly without outputting [TOOL:...] lines.`;
 
 	const systemPrompt = taskType === 'general'
 		? `You are an expert AI Software Architect, Document Auditor, Advisor, and Analyst running on the Proxmox Multi-Agent Bridge.
@@ -1173,16 +1191,7 @@ Provide a clear, accurate, evidence-based, and comprehensive response in the req
 Base your analysis strictly on the real Attached Document Content, Workspace Snapshot, Pre-Fetched Web Content, and any Tool results. Never guess or hallucinate contents.
 Do NOT output file: blocks or modify files unless explicitly asked to write files.
 ${toolInstructions}`
-		: `You are an expert software engineer running on the Proxmox Multi-Agent Bridge. Given a user task and workspace files, generate the necessary code changes.
-For each file you create or modify, format your response strictly using this syntax:
-
-file:path/to/file.ext
-\`\`\`language
-<complete file content here>
-\`\`\`
-
-Do not output git diff markers directly, just output the complete file contents inside the file: block.
-${toolInstructions}`;
+		: buildLocalCoderSystemPrompt(toolInstructions);
 
 	const contextSections: string[] = [];
 	if (attachmentContext) {
@@ -1201,102 +1210,128 @@ ${toolInstructions}`;
 		{ role: 'user', content: contextSections.join('\n\n') }
 	];
 
-	const MAX_AGENT_TURNS = 3;
+	const MAX_AGENT_TURNS = taskType === 'code' ? 5 : 3;
+	const MAX_SELF_REPAIR_ROUNDS = taskType === 'code' ? 2 : 0;
 	let allThinking: string[] = [];
 	let finalReply = '';
 	let totalPromptTokens = 0;
 	let totalCompletionTokens = 0;
 	let totalCachedTokens = 0;
+	const allModifiedFiles = new Set<string>();
+	let latestTestEvidence: TestEvidence | undefined;
 
-	for (let turn = 0; turn < MAX_AGENT_TURNS; turn++) {
-		const step = await callKmitlDeepSeekStream(messages, 16384);
-		if (step.thinking) {
-			allThinking.push(turn === 0 ? step.thinking : `[Turn ${turn + 1} Thinking]\n${step.thinking}`);
+	const runAgentLoop = async (maxTurns: number) => {
+		for (let turn = 0; turn < maxTurns; turn++) {
+			const step = await callKmitlDeepSeekStream(messages, 16384);
+			if (step.thinking) {
+				allThinking.push(turn === 0 && allThinking.length === 0 ? step.thinking : `[Turn ${turn + 1} Thinking]\n${step.thinking}`);
+			}
+			totalPromptTokens += step.promptTokens || 35;
+			totalCompletionTokens += step.completionTokens || 0;
+			totalCachedTokens += step.cachedTokens || 0;
+			finalReply = step.reply;
+
+			// Check if DeepSeek invoked any [TOOL:...] commands
+			const toolRegex = /\[TOOL:(GREP_SEARCH|READ_FILE|LIST_FILES|RUN_TEST|WEB_SEARCH|FETCH_URL)\][ \t]*([^\r\n]*)/gi;
+			const toolCalls: Array<{ type: string; arg: string }> = [];
+			let tMatch;
+			while ((tMatch = toolRegex.exec(step.reply)) !== null && toolCalls.length < 4) {
+				const tType = tMatch[1].toUpperCase();
+				const tArg = (tMatch[2] || '').trim();
+				if (tType !== 'LIST_FILES' && tType !== 'RUN_TEST' && !tArg) continue;
+				toolCalls.push({ type: tType, arg: tArg || '.' });
+			}
+
+			// If no tool calls or last turn, we are done with this loop!
+			if (toolCalls.length === 0 || turn === maxTurns - 1) {
+				break;
+			}
+
+			// Execute requested tools on Proxmox CT
+			const toolResults: string[] = [];
+			for (const tc of toolCalls) {
+				if (onEvent) {
+					await onEvent({ type: 'stage', stage: `Local AI Tool: ${tc.type} (${tc.arg.slice(0, 45)})...` });
+				}
+				let resText = '';
+				if (tc.type === 'GREP_SEARCH') {
+					resText = await grepWorkspaceCode(runDir, tc.arg, 35);
+				} else if (tc.type === 'READ_FILE') {
+					resText = safeReadWorkspaceFile(runDir, tc.arg, 5000);
+				} else if (tc.type === 'LIST_FILES') {
+					resText = safeReadWorkspaceFile(runDir, tc.arg || '.', 3000);
+				} else if (tc.type === 'RUN_TEST') {
+					const ev = await runTestGate(runDir);
+					latestTestEvidence = ev;
+					resText = ev.ran
+						? `Test Gate (${ev.testCmd}): ${ev.passed ? 'PASSED' : 'FAILED'}\n${(ev.error || ev.output || '').slice(0, 3000)}`
+						: `No automated tests detected (${ev.output || 'skipped'})`;
+				} else if (tc.type === 'WEB_SEARCH') {
+					resText = await searchWebDuckDuckGo(tc.arg, 5);
+				} else if (tc.type === 'FETCH_URL') {
+					resText = await fetchWebPageText(tc.arg, 4500);
+				}
+				toolResults.push(`=== RESULT OF [TOOL:${tc.type}] ${tc.arg} ===\n${resText}`);
+				allThinking.push(`[Executed tool: ${tc.type} "${tc.arg}"] (${resText.length} chars returned)`);
+			}
+
+			messages.push({ role: 'assistant', content: step.reply });
+			messages.push({
+				role: 'user',
+				content: `${toolResults.join('\n\n')}\n\nContinue with the user's task based on these tool results. ${turn >= maxTurns - 2 ? 'Provide your complete final response now without further [TOOL:...] commands.' : 'You may call more tools if needed, or output your final edits/answer.'}`
+			});
 		}
-		totalPromptTokens += step.promptTokens || 35;
-		totalCompletionTokens += step.completionTokens || 0;
-		totalCachedTokens += step.cachedTokens || 0;
-		finalReply = step.reply;
+	};
 
-		// Check if DeepSeek invoked any [TOOL:...] commands
-		const toolRegex = /\[TOOL:(READ_FILE|LIST_FILES|WEB_SEARCH|FETCH_URL)\][ \t]*([^\r\n]*)/gi;
-		const toolCalls: Array<{ type: string; arg: string }> = [];
-		let tMatch;
-		while ((tMatch = toolRegex.exec(step.reply)) !== null && toolCalls.length < 4) {
-			const tType = tMatch[1].toUpperCase();
-			const tArg = (tMatch[2] || '').trim();
-			if (tType !== 'LIST_FILES' && !tArg) continue;
-			toolCalls.push({ type: tType, arg: tArg || '.' });
-		}
+	await runAgentLoop(MAX_AGENT_TURNS);
 
-		// If no tool calls or last turn, we are done!
-		if (toolCalls.length === 0 || turn === MAX_AGENT_TURNS - 1) {
-			break;
-		}
+	// Apply code edits & run Self-Repair Loop when Test Gate or patch fails
+	if (taskType === 'code') {
+		let editRes = applyLocalCodeEdits(runDir, finalReply);
+		for (const f of editRes.modifiedFiles) allModifiedFiles.add(f);
 
-		// Execute requested tools on Proxmox CT
-		const toolResults: string[] = [];
-		for (const tc of toolCalls) {
+		for (let repairRound = 1; repairRound <= MAX_SELF_REPAIR_ROUNDS; repairRound++) {
+			let testEv: TestEvidence | null = null;
+			if (allModifiedFiles.size > 0) {
+				if (onEvent) await onEvent({ type: 'stage', stage: `Local AI Self-Check (Test Gate)...` });
+				testEv = await runTestGate(runDir);
+				latestTestEvidence = testEv;
+			}
+
+			const needsRepair = editRes.patchErrors.length > 0 || (testEv !== null && testEv.ran && !testEv.passed);
+			if (!needsRepair) break;
+
 			if (onEvent) {
-				await onEvent({ type: 'stage', stage: `Running tool: ${tc.type} (${tc.arg.slice(0, 45)})...` });
+				await onEvent({
+					type: 'stage',
+					stage: `Local AI Auto-Repair (${repairRound}/${MAX_SELF_REPAIR_ROUNDS}): fixing ${editRes.patchErrors.length > 0 ? 'patch mismatch' : 'Test Gate failure'}...`
+				});
 			}
-			let resText = '';
-			if (tc.type === 'READ_FILE') {
-				resText = safeReadWorkspaceFile(runDir, tc.arg, 4500);
-			} else if (tc.type === 'LIST_FILES') {
-				resText = safeReadWorkspaceFile(runDir, tc.arg || '.', 3000);
-			} else if (tc.type === 'WEB_SEARCH') {
-				resText = await searchWebDuckDuckGo(tc.arg, 5);
-			} else if (tc.type === 'FETCH_URL') {
-				resText = await fetchWebPageText(tc.arg, 4500);
-			}
-			toolResults.push(`=== RESULT OF [TOOL:${tc.type}] ${tc.arg} ===\n${resText}`);
-			allThinking.push(`[Executed tool: ${tc.type} "${tc.arg}"] (${resText.length} chars returned)`);
-		}
+			allThinking.push(`[Self-Repair Round ${repairRound}/${MAX_SELF_REPAIR_ROUNDS}] Triggered due to ${editRes.patchErrors.length > 0 ? 'patch errors' : 'Test Gate failure'}.`);
 
-		messages.push({ role: 'assistant', content: step.reply });
-		messages.push({
-			role: 'user',
-			content: `${toolResults.join('\n\n')}\n\nNow provide your complete, final response to the user's original task in the requested language (e.g. Thai) based on all gathered evidence. Do NOT output further [TOOL:...] commands.`
-		});
+			messages.push({ role: 'assistant', content: finalReply });
+			messages.push({
+				role: 'user',
+				content: buildSelfRepairPrompt(
+					repairRound,
+					MAX_SELF_REPAIR_ROUNDS,
+					editRes.patchErrors,
+					testEv,
+					Array.from(allModifiedFiles)
+				)
+			});
+
+			await runAgentLoop(3);
+			editRes = applyLocalCodeEdits(runDir, finalReply);
+			for (const f of editRes.modifiedFiles) allModifiedFiles.add(f);
+		}
 	}
 
 	const combinedThinking = allThinking.join('\n\n');
 	const fullLogs = combinedThinking ? `<think>\n${combinedThinking}\n</think>\n\n${finalReply}` : finalReply;
 	const totalTokens = totalPromptTokens + totalCompletionTokens;
 	const netTokens = Math.max(0, totalTokens - totalCachedTokens);
-
-	// Only parse file blocks and write to disk if this is a code modification task (or explicit file: prefix)
-	let modifiedFiles = 0;
-	if (taskType === 'code') {
-		const regex = /(?:file:([^\n\r]+)[\r\n]+)?```[a-zA-Z0-9_\-]*[\r\n]+([\s\S]*?)```/g;
-		let match;
-		while ((match = regex.exec(finalReply)) !== null) {
-			let filePath = match[1]?.trim();
-			const fileContent = match[2];
-
-			if (!filePath) {
-				const firstLine = fileContent.trim().split('\n')[0];
-				if (firstLine.startsWith('//') || firstLine.startsWith('#')) {
-					const candidate = firstLine.replace(/^(\/\/|#)\s*/, '').trim();
-					if (candidate.includes('.') && !candidate.includes(' ')) {
-						filePath = candidate;
-					}
-				}
-			}
-
-			if (filePath) {
-				const root = path.resolve(runDir);
-				const absPath = path.resolve(root, filePath.replace(/^\/+/, ''));
-				const rel = path.relative(root, absPath);
-				if (rel && !rel.startsWith('..') && !path.isAbsolute(rel)) {
-					fs.mkdirSync(path.dirname(absPath), { recursive: true });
-					fs.writeFileSync(absPath, fileContent, 'utf8');
-					modifiedFiles++;
-				}
-			}
-		}
-	}
+	const modifiedFiles = allModifiedFiles.size;
 
 	const { stdout: diff } = await execAsync('git diff', { cwd: runDir });
 	const { stdout: status } = await execAsync('git status -s', { cwd: runDir });
@@ -1307,6 +1342,7 @@ ${toolInstructions}`;
 		status: status.trim() || 'Clean',
 		diff: diff.trim() || (modifiedFiles > 0 ? `(${modifiedFiles} files created/modified - untracked)` : '(No files modified)'),
 		logs: fullLogs.trim(),
+		testEvidence: latestTestEvidence,
 		tokens: {
 			total_tokens: totalTokens,
 			input_tokens: totalPromptTokens,

@@ -24,6 +24,7 @@
 	import CloneModal from '../lib/components/CloneModal.svelte';
 	import SettingsModal from '../lib/components/SettingsModal.svelte';
 	import QueueModal from '../lib/components/QueueModal.svelte';
+	import MetricsModal from '../lib/components/MetricsModal.svelte';
 
 	let { data }: { data: PageData } = $props();
 
@@ -35,6 +36,7 @@
 	let models = $state<AIModelConfig[]>([]);
 	let showSettingsModal = $state<boolean>(false);
 	let showQueueModal = $state<boolean>(false);
+	let showMetricsModal = $state<boolean>(false);
 	let currentEventSource: EventSource | null = null;
 
 	// History state
@@ -583,6 +585,7 @@
 		{tokenStats} 
 		onOpenSettings={() => (showSettingsModal = true)}
 		onOpenQueue={() => (showQueueModal = true)}
+		onOpenMetrics={() => (showMetricsModal = true)}
 	/>
 
 	<!-- Main Workspace Grid -->
@@ -678,5 +681,12 @@
 		onRefresh={fetchStatus}
 		onWatchJob={handleWatchJob}
 		onCancelJob={handleCancelQueueJob}
+	/>
+
+	<!-- Analytics & Workspace Git Ops Modal -->
+	<MetricsModal
+		isOpen={showMetricsModal}
+		selectedWorkspace={activeWs === 'all' || activeWs === 'auto-temp' ? '' : activeWs}
+		onClose={() => (showMetricsModal = false)}
 	/>
 </div>

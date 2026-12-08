@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { ExternalLink, Settings, HardDrive, Layers, Cpu, Radio } from 'lucide-svelte';
+	import { ExternalLink, Settings, HardDrive, Layers, Cpu, Radio, BarChart3 } from 'lucide-svelte';
 	import type { SystemStatus, TokenStats } from '../types';
 	import { fmtTokens } from '../types';
 
@@ -9,9 +9,10 @@
 		tokenStats: TokenStats | null;
 		onOpenSettings?: () => void;
 		onOpenQueue?: () => void;
+		onOpenMetrics?: () => void;
 	}
 
-	let { activeWs, status, tokenStats, onOpenSettings, onOpenQueue }: Props = $props();
+	let { activeWs, status, tokenStats, onOpenSettings, onOpenQueue, onOpenMetrics }: Props = $props();
 
 	let isRedisOnline = $derived(status?.redisStatus === 'online');
 	let queueWait = $derived(status?.queueLength ?? 0);
@@ -100,6 +101,17 @@
 				<span class="text-zinc-400">Net Tok:</span>
 				<strong class="tabular-nums text-zinc-200">{fmtTokens(netTok)}</strong>
 			</div>
+		{/if}
+
+		{#if onOpenMetrics}
+			<button 
+				onclick={onOpenMetrics}
+				class="flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-300 transition-colors cursor-pointer font-sans"
+				title="Analytics & Workspace Git Ops"
+			>
+				<BarChart3 class="size-3 text-indigo-400" strokeWidth={1.5} />
+				<span class="font-medium">Analytics</span>
+			</button>
 		{/if}
 
 		{#if onOpenSettings}

@@ -3,6 +3,7 @@ import fs from 'fs';
 import path from 'path';
 import type { TaskJobData, TaskJobStatus, TaskRecord, TaskAttachmentInput, TaskAttachmentMeta } from './types';
 import { executeTaskPipeline } from './taskRunner';
+import { sendTaskNotification } from './notifications';
 
 const REDIS_HOST = process.env.REDIS_HOST || '127.0.0.1';
 const REDIS_PORT = Number(process.env.REDIS_PORT) || 6379;
@@ -514,6 +515,7 @@ export function startTaskWorker() {
 						result,
 						testEvidence: result.testEvidence
 					});
+					sendTaskNotification(job, 'completed').catch(() => {});
 					console.log(`[Redis Job Queue] Task ${taskId} successfully completed.`);
 				} catch (taskErr: any) {
 					console.error(`[Redis Job Queue] Task ${taskId} failed:`, taskErr.message);
@@ -531,6 +533,7 @@ export function startTaskWorker() {
 						status: 'failed',
 						error: taskErr.message
 					});
+					sendTaskNotification(job, 'failed', taskErr.message).catch(() => {});
 				} finally {
 					// Stop Heartbeat renewal and release Workspace Lease
 					stopLeaseHeartbeat(taskId);

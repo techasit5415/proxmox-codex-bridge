@@ -363,6 +363,7 @@
 				<DualCompareView 
 					codex={dualCodex} 
 					deepseek={dualDeepSeek} 
+					workspace={wsDetails?.name || ''}
 					{activeModelView} 
 					onChangeModelView={(v) => (activeModelView = v)} 
 				/>

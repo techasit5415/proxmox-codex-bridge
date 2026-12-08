@@ -1,0 +1,78 @@
+{
+  "name": "proxmox-codex-bridge",
+  "displayName": "Proxmox Codex Bridge",
+  "description": "Connect VS Code directly to Proxmox Codex Bridge (DeepSeek R1 Local AI, OpenAI Codex, Dual & Consensus Modes)",
+  "version": "1.0.0",
+  "publisher": "techasit5415",
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "Other",
+    "Programming Languages"
+  ],
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "main": "./out/extension.js",
+  "contributes": {
+    "commands": [
+      {
+        "command": "proxmoxBridge.sendSelection",
+        "title": "Proxmox Bridge: Send Selection to AI"
+      },
+      {
+        "command": "proxmoxBridge.askWorkspace",
+        "title": "Proxmox Bridge: Ask AI in Workspace"
+      },
+      {
+        "command": "proxmoxBridge.checkStatus",
+        "title": "Proxmox Bridge: Check Server & Queue Status"
+      }
+    ],
+    "menus": {
+      "editor/context": [
+        {
+          "when": "editorHasSelection",
+          "command": "proxmoxBridge.sendSelection",
+          "group": "navigation@1"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "Proxmox Codex Bridge",
+      "properties": {
+        "proxmoxBridge.baseUrl": {
+          "type": "string",
+          "default": "http://192.168.5.159:3000",
+          "description": "Base URL of the Proxmox Codex Bridge dashboard server"
+        },
+        "proxmoxBridge.apiKey": {
+          "type": "string",
+          "default": "",
+          "description": "Optional BRIDGE_API_KEY Bearer Token"
+        },
+        "proxmoxBridge.defaultWorkspace": {
+          "type": "string",
+          "default": "auto-temp",
+          "description": "Default Proxmox workspace name (or 'auto-temp')"
+        },
+        "proxmoxBridge.defaultProvider": {
+          "type": "string",
+          "enum": ["deepseek", "codex", "both", "consensus"],
+          "default": "deepseek",
+          "description": "Default AI engine mode"
+        }
+      }
+    }
+  },
+  "scripts": {
+    "compile": "tsc -p ./",
+    "watch": "tsc -watch -p ./"
+  },
+  "devDependencies": {
+    "@types/node": "^20.0.0",
+    "@types/vscode": "^1.85.0",
+    "typescript": "^5.5.0"
+  }
+}
