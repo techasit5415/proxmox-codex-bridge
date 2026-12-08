@@ -106,6 +106,13 @@
 		if (item.mode === 'both' || item.provider?.includes('Dual')) {
 			return { label: 'Compare', class: 'bg-zinc-800 text-indigo-300 border border-zinc-700' };
 		}
+		if (item.provider?.startsWith('KMITL GPU (')) {
+			const modelName = item.provider.slice('KMITL GPU ('.length).replace(/\)$/, '');
+			return { label: modelName, class: 'bg-zinc-800 text-violet-300 border border-zinc-700' };
+		}
+		if (item.provider?.startsWith('kmitl:')) {
+			return { label: item.provider.slice('kmitl:'.length), class: 'bg-zinc-800 text-violet-300 border border-zinc-700' };
+		}
 		if (item.provider?.includes('DeepSeek')) {
 			return { label: 'DeepSeek R1', class: 'bg-zinc-800 text-violet-300 border border-zinc-700' };
 		}
@@ -113,9 +120,11 @@
 	}
 
 	function getActiveJobBadge(provider: string) {
-		const p = (provider || '').toLowerCase();
+		const raw = (provider || '').trim();
+		const p = raw.toLowerCase();
 		if (p.includes('consensus')) return 'Consensus';
 		if (p === 'both' || p.includes('dual')) return 'Compare';
+		if (p.startsWith('kmitl:')) return raw.slice(6);
 		if (p.includes('deepseek')) return 'DeepSeek R1';
 		return 'Codex';
 	}
