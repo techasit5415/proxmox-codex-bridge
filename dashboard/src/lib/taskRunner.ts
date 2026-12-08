@@ -645,35 +645,66 @@ export async function searchWebDuckDuckGo(query: string, maxResults = 6): Promis
 		}
 	} catch {}
 
-	// Fallback: Google News RSS (public RSS feed — reliable for Thai & English latest news/queries)
-	try {
-		const isThai = /[\u0E00-\u0E7F]/.test(query);
-		const rssUrl = isThai
-			? `https://news.google.com/rss/search?q=${encodeURIComponent(query.trim())}&hl=th&gl=TH&ceid=TH:th`
-			: `https://news.google.com/rss/search?q=${encodeURIComponent(query.trim())}&hl=en-US&gl=US&ceid=US:en`;
+	// Smart Multi-Source Fallback: Google News RSS (sorted newest-first) + Wikipedia Summary
+	const combined: string[] = [];
+	const isThai = /[\u0E00-\u0E7F]/.test(query);
+
+	const fetchNewsRss = async (hl: string, gl: string, ceid: string) => {
+		const rssUrl = `https://news.google.com/rss/search?q=${encodeURIComponent(query.trim())}&hl=${hl}&gl=${gl}&ceid=${ceid}`;
 		const rssRes = await fetch(rssUrl, {
 			headers: { 'User-Agent': 'Mozilla/5.0 (compatible; ProxmoxBridge/1.0)' },
-			signal: AbortSignal.timeout(10000)
+			signal: AbortSignal.timeout(9000)
 		});
-		if (rssRes.ok) {
-			const xml = await rssRes.text();
-			const items: string[] = [];
-			const itemRegex = /<item>([\s\S]*?)<\/item>/gi;
-			let im;
-			while ((im = itemRegex.exec(xml)) !== null && items.length < maxResults) {
-				const block = im[1];
-				const title = (block.match(/<title>([\s\S]*?)<\/title>/i)?.[1] || '').replace(/<!\[CDATA\[|\]\]>/g, '').trim();
-				const link = (block.match(/<link>([\s\S]*?)<\/link>/i)?.[1] || '').trim();
-				const pubDate = (block.match(/<pubDate>([\s\S]*?)<\/pubDate>/i)?.[1] || '').trim();
-				if (title) {
-					items.push(`${items.length + 1}. **${title}**${pubDate ? ` (${pubDate})` : ''}\n   URL: ${link}`);
-				}
-			}
-			if (items.length > 0) {
-				return `Web Search Results (Google News RSS) for "${query}":\n\n` + items.join('\n\n');
-			}
+		if (!rssRes.ok) return [] as Array<{ title: string; link: string; pubDate: string; ts: number }>;
+		const xml = await rssRes.text();
+		const parsed: Array<{ title: string; link: string; pubDate: string; ts: number }> = [];
+		const itemRegex = /<item>([\s\S]*?)<\/item>/gi;
+		let im;
+		while ((im = itemRegex.exec(xml)) !== null && parsed.length < maxResults + 4) {
+			const block = im[1];
+			const title = (block.match(/<title>([\s\S]*?)<\/title>/i)?.[1] || '').replace(/<!\[CDATA\[|\]\]>/g, '').trim();
+			const link = (block.match(/<link>([\s\S]*?)<\/link>/i)?.[1] || '').trim();
+			const pubDate = (block.match(/<pubDate>([\s\S]*?)<\/pubDate>/i)?.[1] || '').trim();
+			const ts = pubDate ? Date.parse(pubDate) || 0 : 0;
+			if (title) parsed.push({ title, link, pubDate, ts });
 		}
-	} catch {}
+		return parsed;
+	};
+
+	const fetchWikiSummary = async () => {
+		const lang = isThai ? 'th' : 'en';
+		const apiUrl = `https://${lang}.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(query.trim())}&srlimit=2&format=json&utf8=1`;
+		const r = await fetch(apiUrl, { signal: AbortSignal.timeout(6000) });
+		if (!r.ok) return [] as string[];
+		const j: any = await r.json();
+		const hits = Array.isArray(j?.query?.search) ? j.query.search : [];
+		return hits.map((h: any) => {
+			const cleanSnippet = String(h.snippet || '').replace(/<[^>]+>/g, '').trim();
+			return `- [Wikipedia] **${h.title}**: ${cleanSnippet}`;
+		});
+	};
+
+	const [newsRes, wikiRes] = await Promise.allSettled([
+		isThai ? fetchNewsRss('th', 'TH', 'TH:th') : fetchNewsRss('en-US', 'US', 'US:en'),
+		fetchWikiSummary()
+	]);
+
+	if (newsRes.status === 'fulfilled' && newsRes.value.length > 0) {
+		// Sort newest first so "latest / ล่าสุด" queries always see the freshest news at #1
+		const sorted = newsRes.value.sort((a, b) => b.ts - a.ts).slice(0, maxResults);
+		combined.push(
+			'=== LATEST NEWS (SORTED NEWEST FIRST) ===\n' +
+			sorted.map((it, idx) => `${idx + 1}. **${it.title}**${it.pubDate ? ` (${it.pubDate})` : ''}\n   URL: ${it.link}`).join('\n\n')
+		);
+	}
+
+	if (wikiRes.status === 'fulfilled' && wikiRes.value.length > 0) {
+		combined.push('=== REFERENCE / WIKIPEDIA ===\n' + wikiRes.value.join('\n'));
+	}
+
+	if (combined.length > 0) {
+		return `Smart Web Search Results for "${query}":\n\n` + combined.join('\n\n');
+	}
 
 	return `No web search results found for "${query}".`;
 }
@@ -1218,10 +1249,11 @@ If the provided Attached Document Content, Workspace Snapshot, or Pre-Fetched We
 
 If you already have enough information, answer the user's request directly and thoroughly without outputting [TOOL:...] lines.`;
 
+	const nowThai = new Date().toLocaleString('th-TH', { timeZone: 'Asia/Bangkok', dateStyle: 'full', timeStyle: 'short' });
 	const isThaiPrompt = /[\u0E00-\u0E7F]/.test(prompt);
 	const languageRule = isThaiPrompt
-		? '\n\n=== STRICT LANGUAGE RULE ===\nThe user asked in Thai. You MUST write your ENTIRE final response in natural, clear Thai (ภาษาไทย). Do NOT reply in English (except for code, file paths, or technical terms).'
-		: '\n\n=== LANGUAGE RULE ===\nAlways respond in the same language as the user prompt.';
+		? `\n\n=== CURRENT DATE & STRICT LANGUAGE RULE ===\nCurrent Thailand Date/Time: ${nowThai}\nThe user asked in Thai. You MUST write your ENTIRE final response in natural, clear Thai (ภาษาไทย). Do NOT reply in English (except for code, file paths, or technical terms).`
+		: `\n\n=== CURRENT DATE & LANGUAGE RULE ===\nCurrent Date/Time (Asia/Bangkok): ${nowThai}\nAlways respond in the same language as the user prompt.`;
 
 	const systemPrompt = taskType === 'general'
 		? `You are an expert AI Software Architect, Document Auditor, Advisor, and Analyst running on the Proxmox Multi-Agent Bridge.

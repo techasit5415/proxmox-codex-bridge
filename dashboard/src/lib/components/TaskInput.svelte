@@ -41,8 +41,15 @@
 	let isDraggingOver = $state<boolean>(false);
 	let fileInputEl = $state<HTMLInputElement | null>(null);
 	let kmitlModels = $state<Array<{ id: string; max_context?: number; size_mb?: number }>>([]);
+	let restoredSavedProvider = $state<boolean>(false);
 
 	$effect(() => {
+		// Restore last selected model from localStorage once on client mount
+		if (!restoredSavedProvider && typeof window !== 'undefined') {
+			restoredSavedProvider = true;
+			const saved = window.localStorage.getItem('pve_bridge_last_provider');
+			if (saved) provider = saved;
+		}
 		fetch('/api/models/kmitl')
 			.then((r) => r.json())
 			.then((data) => {
@@ -51,6 +58,12 @@
 				}
 			})
 			.catch(() => {});
+	});
+
+	$effect(() => {
+		if (restoredSavedProvider && typeof window !== 'undefined' && provider) {
+			window.localStorage.setItem('pve_bridge_last_provider', provider);
+		}
 	});
 
 	let activeModels = $derived(models.filter(m => m.active));
