@@ -490,7 +490,7 @@ class ProxmoxBridgeSidebarProvider implements vscode.WebviewViewProvider {
             </optgroup>
           </select>
         </div>
-        <button class="send-circle" id="sendBtn" title="Send (Ctrl+Enter)">↑</button>
+        <button class="send-circle" id="sendBtn" title="Send (Enter) · New line (Shift+Enter)">↑</button>
       </div>
     </div>
   </div>
@@ -681,7 +681,10 @@ class ProxmoxBridgeSidebarProvider implements vscode.WebviewViewProvider {
 
     sendBtn.addEventListener('click', send);
     promptInput.addEventListener('keydown', (e) => {
-      if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') send();
+      if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+        e.preventDefault();
+        send();
+      }
     });
     modelSelect.addEventListener('change', () => {
       vscode.postMessage({ type: 'saveProvider', provider: modelSelect.value });
