@@ -302,133 +302,196 @@ class ProxmoxBridgeSidebarProvider implements vscode.WebviewViewProvider {
 <style>
   * { box-sizing: border-box; }
   body {
-    margin: 0; padding: 10px;
+    margin: 0; padding: 10px 10px 12px 10px;
     font-family: var(--vscode-font-family);
-    font-size: 12px;
+    font-size: 12.5px;
     color: var(--vscode-foreground);
     background: var(--vscode-sideBar-background);
     display: flex; flex-direction: column; height: 100vh; gap: 8px;
   }
-  .top-bar { display: flex; gap: 6px; align-items: center; }
-  select {
-    flex: 1; min-width: 0;
+  .top-strip {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 0 2px 4px 2px;
+    border-bottom: 1px solid var(--vscode-panel-border);
+  }
+  .top-title { font-size: 11px; font-weight: 600; opacity: 0.75; letter-spacing: 0.02em; }
+  .top-actions { display: flex; gap: 4px; }
+  .ghost-btn {
+    background: transparent; color: var(--vscode-descriptionForeground);
+    border: none; border-radius: 4px; padding: 3px 6px;
+    cursor: pointer; font-size: 11px; display: inline-flex; align-items: center; gap: 4px;
+  }
+  .ghost-btn:hover { background: var(--vscode-toolbar-hoverBackground); color: var(--vscode-foreground); }
+  #messages {
+    flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 10px;
+    padding: 4px 2px;
+  }
+  .empty-hint {
+    margin: auto 0; text-align: center; padding: 20px 12px;
+    color: var(--vscode-descriptionForeground); font-size: 12px; line-height: 1.6;
+  }
+  .msg {
+    padding: 8px 10px; border-radius: 8px; white-space: pre-wrap; word-break: break-word;
+    line-height: 1.5; font-size: 12.5px;
+  }
+  .msg.user {
+    background: var(--vscode-input-background);
+    border: 1px solid var(--vscode-panel-border);
+    align-self: flex-end; max-width: 92%;
+  }
+  .msg.ai {
+    background: transparent;
+    padding: 4px 2px;
+    align-self: stretch;
+  }
+  .msg.err {
+    background: rgba(239, 68, 68, 0.12);
+    border: 1px solid rgba(239, 68, 68, 0.35);
+    color: #fca5a5;
+  }
+  .meta { font-size: 10px; color: var(--vscode-descriptionForeground); margin-bottom: 4px; font-family: monospace; }
+  #status { font-size: 11px; color: var(--vscode-descriptionForeground); min-height: 14px; padding: 0 4px; }
+
+  /* Copilot-style Unified Composer Card */
+  .composer-wrap { position: relative; }
+  .composer-card {
+    background: var(--vscode-input-background);
+    border: 1px solid var(--vscode-input-border, var(--vscode-panel-border));
+    border-radius: 10px;
+    padding: 8px 10px 7px 10px;
+    display: flex; flex-direction: column; gap: 6px;
+    transition: border-color 0.15s;
+  }
+  .composer-card:focus-within {
+    border-color: var(--vscode-focusBorder);
+  }
+  #attachedBar { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; }
+  .file-chip {
+    display: inline-flex; align-items: center; gap: 4px;
+    padding: 2px 7px; border-radius: 5px; font-size: 11px; font-family: monospace;
+    background: transparent; color: var(--vscode-foreground);
+    border: 1px solid var(--vscode-panel-border);
+    max-width: 100%;
+  }
+  .file-chip.active-auto {
+    border-style: dashed;
+    color: var(--vscode-descriptionForeground);
+  }
+  .file-chip.active-auto.on {
+    border-color: var(--vscode-textLink-foreground);
+    color: var(--vscode-foreground);
+  }
+  .file-chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 165px; }
+  .file-chip button {
+    background: none; border: none; color: inherit; cursor: pointer; padding: 0 2px; font-size: 12px; opacity: 0.7;
+  }
+  .file-chip button:hover { opacity: 1; }
+  textarea {
+    width: 100%; min-height: 44px; max-height: 180px; resize: none;
+    background: transparent; color: var(--vscode-input-foreground);
+    border: none; outline: none; padding: 2px 0;
+    font-family: inherit; font-size: 12.5px; line-height: 1.45;
+  }
+  textarea::placeholder { color: var(--vscode-input-placeholderForeground); }
+  .composer-footer {
+    display: flex; align-items: center; justify-content: space-between; gap: 6px;
+    padding-top: 2px;
+  }
+  .footer-left { display: flex; align-items: center; gap: 4px; min-width: 0; flex: 1; }
+  select#modelSelect {
+    max-width: 175px; min-width: 0;
+    background: transparent;
+    color: var(--vscode-descriptionForeground);
+    border: none; border-radius: 4px; padding: 3px 4px; font-size: 11px;
+    cursor: pointer; outline: none;
+  }
+  select#modelSelect:hover {
+    background: var(--vscode-toolbar-hoverBackground);
+    color: var(--vscode-foreground);
+  }
+  select#modelSelect option, select#modelSelect optgroup {
     background: var(--vscode-dropdown-background);
     color: var(--vscode-dropdown-foreground);
-    border: 1px solid var(--vscode-dropdown-border);
-    border-radius: 5px; padding: 4px 6px; font-size: 11px;
   }
+  .send-circle {
+    width: 26px; height: 26px; border-radius: 6px;
+    background: var(--vscode-button-background);
+    color: var(--vscode-button-foreground);
+    border: none; cursor: pointer;
+    display: inline-flex; align-items: center; justify-content: center;
+    font-size: 14px; font-weight: 700; flex-shrink: 0;
+  }
+  .send-circle:hover { background: var(--vscode-button-hoverBackground); }
+  .send-circle:disabled { opacity: 0.35; cursor: not-allowed; }
   .icon-btn {
     background: var(--vscode-button-secondaryBackground);
     color: var(--vscode-button-secondaryForeground);
     border: none; border-radius: 5px; padding: 4px 8px;
     cursor: pointer; font-size: 11px;
   }
-  .icon-btn:hover { opacity: 0.9; }
-  #messages {
-    flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 8px;
-    padding-right: 2px;
-  }
-  .msg {
-    padding: 8px 10px; border-radius: 8px; white-space: pre-wrap; word-break: break-word;
-    line-height: 1.45; font-size: 12px;
-  }
-  .msg.user {
+  .send-btn {
     background: var(--vscode-button-background);
     color: var(--vscode-button-foreground);
-    align-self: flex-end; max-width: 92%;
+    border: none; border-radius: 5px; padding: 4px 10px;
+    cursor: pointer; font-weight: 600; font-size: 11px;
   }
-  .msg.ai {
-    background: var(--vscode-editor-background);
-    border: 1px solid var(--vscode-panel-border);
-    align-self: stretch;
-  }
-  .msg.err {
-    background: rgba(239, 68, 68, 0.15);
-    border: 1px solid rgba(239, 68, 68, 0.4);
-    color: #fca5a5;
-  }
-  .meta { font-size: 10px; opacity: 0.65; margin-bottom: 4px; }
-  #status { font-size: 11px; color: var(--vscode-descriptionForeground); min-height: 16px; }
-  .composer { display: flex; flex-direction: column; gap: 6px; position: relative; }
+
   #slashMenu {
     display: none; position: absolute; bottom: 100%; left: 0; right: 0;
-    margin-bottom: 4px;
+    margin-bottom: 6px;
     background: var(--vscode-menu-background, var(--vscode-editor-background));
     border: 1px solid var(--vscode-panel-border);
-    border-radius: 6px; overflow: hidden; z-index: 20;
-    box-shadow: 0 4px 14px rgba(0,0,0,0.35);
+    border-radius: 8px; overflow: hidden; z-index: 20;
+    box-shadow: 0 6px 18px rgba(0,0,0,0.4);
   }
   .slash-item {
-    padding: 6px 9px; cursor: pointer; display: flex; justify-content: space-between; gap: 8px;
+    padding: 7px 10px; cursor: pointer; display: flex; justify-content: space-between; gap: 8px;
     font-size: 11px; border-bottom: 1px solid var(--vscode-panel-border);
   }
   .slash-item:last-child { border-bottom: none; }
   .slash-item:hover { background: var(--vscode-list-hoverBackground); }
   .slash-cmd { font-weight: 600; color: var(--vscode-textLink-foreground); font-family: monospace; }
   .slash-desc { opacity: 0.75; }
-  #attachedBar { display: flex; flex-wrap: wrap; gap: 4px; }
-  .file-chip {
-    display: inline-flex; align-items: center; gap: 4px;
-    padding: 2px 7px; border-radius: 999px; font-size: 11px; font-family: monospace;
-    background: var(--vscode-badge-background); color: var(--vscode-badge-foreground);
-    max-width: 100%;
-  }
-  .file-chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 170px; }
-  .file-chip button {
-    background: none; border: none; color: inherit; cursor: pointer; padding: 0 2px; font-size: 12px; opacity: 0.8;
-  }
-  .file-chip button:hover { opacity: 1; }
-  textarea {
-    width: 100%; min-height: 62px; resize: vertical;
-    background: var(--vscode-input-background);
-    color: var(--vscode-input-foreground);
-    border: 1px solid var(--vscode-input-border);
-    border-radius: 6px; padding: 7px 8px; font-family: inherit; font-size: 12px;
-  }
-  .actions { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
-  .send-btn {
-    background: var(--vscode-button-background);
-    color: var(--vscode-button-foreground);
-    border: none; border-radius: 5px; padding: 5px 12px;
-    cursor: pointer; font-weight: 600; font-size: 11px;
-  }
-  .send-btn:disabled { opacity: 0.5; cursor: not-allowed; }
 </style>
 </head>
 <body>
-  <div class="top-bar">
-    <select id="modelSelect" title="เลือกโมเดล AI">
-      <optgroup label="Core Modes">
-        <option value="codex">Codex</option>
-        <option value="deepseek">DeepSeek R1</option>
-        <option value="both">Dual Compare</option>
-        <option value="consensus">Consensus</option>
-      </optgroup>
-    </select>
-    <button class="icon-btn" id="moveRightBtn" title="เปิดแถบฝั่งขวา (Secondary Side Bar)">⇥ ขวา</button>
-    <button class="icon-btn" id="clearBtn" title="ล้างแชท">Clear</button>
+  <div class="top-strip">
+    <span class="top-title">Chat</span>
+    <div class="top-actions">
+      <button class="ghost-btn" id="clearBtn" title="เริ่มแชทใหม่">+ New</button>
+    </div>
   </div>
 
   <div id="messages">
-    <div class="msg ai">
-      <div class="meta">Proxmox Codex Bridge</div>
-      พร้อมใช้งานแล้วครับ! เลือกโมเดลด้านบน แล้วพิมพ์คำสั่งหรือกด "+ โค้ดที่เลือก" เพื่อส่งโค้ดจาก Editor ได้เลย
+    <div class="empty-hint" id="emptyHint">
+      พิมพ์คำถาม หรือพิมพ์ <code>/</code> เพื่อใช้ Tools<br/>
+      ไฟล์ที่เปิดอยู่จะถูกแนบให้อัตโนมัติ
     </div>
   </div>
 
   <div id="status"></div>
 
-  <div class="composer">
+  <div class="composer-wrap">
     <div id="slashMenu"></div>
-    <div id="attachedBar"></div>
-    <textarea id="promptInput" placeholder="พิมพ์คำสั่ง หรือพิมพ์ / เพื่อเลือก Tool... (Ctrl+Enter ส่ง)"></textarea>
-    <div class="actions">
-      <div style="display:flex; gap:5px;">
-        <button class="icon-btn" id="slashBtn" title="ดูคำสั่ง / Tools">/</button>
-        <button class="icon-btn" id="attachFileBtn" title="เลือกไฟล์ใน Workspace ให้ AI อ่าน">+ แนบไฟล์</button>
-        <button class="icon-btn" id="attachBtn" title="แนบโค้ดที่ไฮไลต์">+ โค้ดที่เลือก</button>
+    <div class="composer-card">
+      <div id="attachedBar"></div>
+      <textarea id="promptInput" placeholder="Chat with Proxmox Bridge..."></textarea>
+      <div class="composer-footer">
+        <div class="footer-left">
+          <button class="ghost-btn" id="attachFileBtn" title="แนบไฟล์จาก Workspace">+</button>
+          <button class="ghost-btn" id="slashBtn" title="คำสั่ง / Tools">/</button>
+          <button class="ghost-btn" id="attachBtn" title="แนบโค้ดที่ไฮไลต์">✂</button>
+          <select id="modelSelect" title="เลือกโมเดล AI">
+            <optgroup label="Core Modes">
+              <option value="codex">Codex</option>
+              <option value="deepseek">DeepSeek R1</option>
+              <option value="both">Dual Compare</option>
+              <option value="consensus">Consensus</option>
+            </optgroup>
+          </select>
+        </div>
+        <button class="send-circle" id="sendBtn" title="Send (Ctrl+Enter)">↑</button>
       </div>
-      <button class="send-btn" id="sendBtn">Send ⌘↵</button>
     </div>
   </div>
 
@@ -444,27 +507,21 @@ class ProxmoxBridgeSidebarProvider implements vscode.WebviewViewProvider {
     const slashBtn = document.getElementById('slashBtn');
     const slashMenu = document.getElementById('slashMenu');
     const attachedBar = document.getElementById('attachedBar');
-    const moveRightBtn = document.getElementById('moveRightBtn');
     const clearBtn = document.getElementById('clearBtn');
     let attachedFiles = [];
     let activeFile = null;
     let includeActiveFile = true;
 
-    moveRightBtn.addEventListener('click', () => {
-      vscode.postMessage({ type: 'moveRight' });
-    });
-
     function renderAttachedChips() {
       attachedBar.innerHTML = '';
       if (activeFile) {
         const chip = document.createElement('div');
-        chip.className = 'file-chip';
-        chip.style.opacity = includeActiveFile ? '1' : '0.45';
+        chip.className = 'file-chip active-auto' + (includeActiveFile ? ' on' : '');
         chip.style.cursor = 'pointer';
-        chip.title = (includeActiveFile ? 'กำลังส่งไฟล์ที่เปิดอยู่อัตโนมัติ (คลิกเพื่อปิด): ' : 'ปิดการส่งไฟล์อัตโนมัติ (คลิกเพื่อเปิด): ') + activeFile.name;
+        chip.title = (includeActiveFile ? 'กำลังแนบไฟล์ที่เปิดอยู่อัตโนมัติ (คลิกเพื่อปิด): ' : 'คลิกเพื่อแนบไฟล์ที่เปิดอยู่: ') + activeFile.name;
         const shortName = activeFile.name.split('/').pop() || activeFile.name;
         const label = document.createElement('span');
-        label.textContent = (includeActiveFile ? '👁️ ' : '🚫 ') + shortName;
+        label.textContent = (includeActiveFile ? '+ ' : '× ') + shortName;
         chip.addEventListener('click', () => {
           includeActiveFile = !includeActiveFile;
           renderAttachedChips();
@@ -478,7 +535,7 @@ class ProxmoxBridgeSidebarProvider implements vscode.WebviewViewProvider {
         chip.title = f.name;
         const shortName = f.name.split('/').pop() || f.name;
         const label = document.createElement('span');
-        label.textContent = '📄 ' + shortName;
+        label.textContent = shortName;
         const rm = document.createElement('button');
         rm.textContent = '×';
         rm.title = 'ลบไฟล์แนบ';
@@ -552,6 +609,8 @@ class ProxmoxBridgeSidebarProvider implements vscode.WebviewViewProvider {
     });
 
     function addMsg(cls, text, meta) {
+      const hint = document.getElementById('emptyHint');
+      if (hint) hint.remove();
       const div = document.createElement('div');
       div.className = 'msg ' + cls;
       if (meta) {
@@ -616,7 +675,7 @@ class ProxmoxBridgeSidebarProvider implements vscode.WebviewViewProvider {
       addMsg('user', displayPrompt);
       promptInput.value = '';
       sendBtn.disabled = true;
-      statusEl.textContent = 'กำลังส่งคำสั่งไป Proxmox Bridge...';
+      statusEl.textContent = 'กำลังประมวลผล...';
       vscode.postMessage({ type: 'sendPrompt', prompt, provider: modelSelect.value });
     }
 
