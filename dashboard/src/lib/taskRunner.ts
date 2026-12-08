@@ -809,7 +809,8 @@ export async function buildWorkspaceSnapshot(runDir: string, maxTotalChars = 100
  */
 export async function callKmitlDeepSeekStream(
 	messages: Array<{ role: string; content: string }>,
-	numCtx = 16384
+	numCtx = 16384,
+	modelOverride?: string
 ): Promise<{
 	thinking: string;
 	reply: string;
@@ -817,6 +818,7 @@ export async function callKmitlDeepSeekStream(
 	completionTokens: number;
 	cachedTokens: number;
 }> {
+	const targetModel = modelOverride?.trim() || DEEPSEEK_MODEL;
 	const res = await fetch(KMITL_API_URL, {
 		method: 'POST',
 		headers: {
@@ -824,7 +826,7 @@ export async function callKmitlDeepSeekStream(
 			'Content-Type': 'application/json'
 		},
 		body: JSON.stringify({
-			model: DEEPSEEK_MODEL,
+			model: targetModel,
 			messages,
 			options: { num_ctx: numCtx },
 			stream: true
@@ -1154,7 +1156,8 @@ export async function runDeepSeekTask(
 	cwdOverride?: string,
 	preFetchedWebContext = '',
 	onEvent?: (event: Record<string, any>) => Promise<void>,
-	attachmentContext = ''
+	attachmentContext = '',
+	modelOverride?: string
 ): Promise<TaskResult> {
 	const runDir = cwdOverride || target;
 	if (!cwdOverride) {
@@ -1222,7 +1225,7 @@ ${toolInstructions}`
 
 	const runAgentLoop = async (maxTurns: number) => {
 		for (let turn = 0; turn < maxTurns; turn++) {
-			const step = await callKmitlDeepSeekStream(messages, 16384);
+			const step = await callKmitlDeepSeekStream(messages, 16384, modelOverride);
 			if (step.thinking) {
 				allThinking.push(turn === 0 && allThinking.length === 0 ? step.thinking : `[Turn ${turn + 1} Thinking]\n${step.thinking}`);
 			}
@@ -1337,7 +1340,7 @@ ${toolInstructions}`
 	const { stdout: status } = await execAsync('git status -s', { cwd: runDir });
 
 	return {
-		provider: 'DeepSeek R1 (14b GPU)',
+		provider: modelOverride ? `KMITL GPU (${modelOverride})` : 'DeepSeek R1 (14b GPU)',
 		branch: branchName,
 		status: status.trim() || 'Clean',
 		diff: diff.trim() || (modifiedFiles > 0 ? `(${modifiedFiles} files created/modified - untracked)` : '(No files modified)'),
@@ -1556,10 +1559,12 @@ export async function executeTaskPipeline(
 		? await prefetchPromptWebUrls(prompt, clonedRepo.repoFullName, onEvent)
 		: '';
 
-	// DeepSeek Only
-	if (provider === 'deepseek') {
-		const taskBranch = branch?.trim() || `agent/deepseek-${timestamp}`;
-		if (onEvent) await onEvent({ type: 'stage', stage: 'Executing DeepSeek R1 (14b GPU + ReAct Web/File Agent)...' });
+	// DeepSeek or any live KMITL GPU Model (provider === 'deepseek' or 'kmitl:<modelId>')
+	if (provider === 'deepseek' || provider.startsWith('kmitl:')) {
+		const kmitlModelId = provider.startsWith('kmitl:') ? provider.slice('kmitl:'.length).trim() : undefined;
+		const slugModel = (kmitlModelId || 'deepseek').replace(/[^a-zA-Z0-9._-]+/g, '-');
+		const taskBranch = branch?.trim() || `agent/${slugModel}-${timestamp}`;
+		if (onEvent) await onEvent({ type: 'stage', stage: `Executing ${kmitlModelId || 'DeepSeek R1 (14b GPU)'} (Local Coder + Auto-Repair)...` });
 		const result = await runDeepSeekTask(
 			target,
 			prompt,
@@ -1567,7 +1572,8 @@ export async function executeTaskPipeline(
 			undefined,
 			preFetchedWebContext,
 			onEvent,
-			processedAtt.attachmentContext
+			processedAtt.attachmentContext,
+			kmitlModelId
 		);
 
 		if (onEvent) await onEvent({ type: 'stage', stage: 'Running Evidence Test Gate...' });

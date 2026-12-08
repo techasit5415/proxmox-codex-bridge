@@ -40,6 +40,18 @@
 	let showBranchInput = $state<boolean>(false);
 	let isDraggingOver = $state<boolean>(false);
 	let fileInputEl = $state<HTMLInputElement | null>(null);
+	let kmitlModels = $state<Array<{ id: string; max_context?: number; size_mb?: number }>>([]);
+
+	$effect(() => {
+		fetch('/api/models/kmitl')
+			.then((r) => r.json())
+			.then((data) => {
+				if (Array.isArray(data?.models)) {
+					kmitlModels = data.models;
+				}
+			})
+			.catch(() => {});
+	});
 
 	let activeModels = $derived(models.filter(m => m.active));
 	let projectWorkspaces = $derived(workspaces.filter(w => !w.startsWith('temp-')));
@@ -163,23 +175,34 @@
 			{/if}
 		</div>
 
-		<!-- Compact Provider Dropdown -->
+		<!-- Compact Provider Dropdown (Core Modes + Live KMITL AI GPU Models) -->
 		<div class="flex items-center gap-2">
 			<select
 				bind:value={provider}
-				class="bg-zinc-950 hover:bg-zinc-900 text-zinc-200 border border-zinc-800 hover:border-zinc-700 rounded-md px-2.5 py-1 text-[11px] font-medium focus:outline-none cursor-pointer transition-colors"
-				title="เลือกโมเดล / โหมดการทำงาน"
+				class="bg-zinc-950 hover:bg-zinc-900 text-zinc-200 border border-zinc-800 hover:border-zinc-700 rounded-md px-2.5 py-1 text-[11px] font-medium focus:outline-none cursor-pointer transition-colors max-w-[230px]"
+				title="เลือกโมเดล / โหมดการทำงาน (ดึงรายการล่าสุดจาก KMITL AI อัตโนมัติ)"
 			>
-				{#if activeModels.length > 0}
-					{#each activeModels as m}
-						<option value={m.id}>{m.badge || m.name}</option>
-					{/each}
-				{:else}
-					<option value="codex">Codex</option>
-					<option value="deepseek">DeepSeek R1</option>
+				<optgroup label="Core Engines & Modes">
+					{#if activeModels.length > 0}
+						{#each activeModels as m}
+							<option value={m.id}>{m.badge || m.name}</option>
+						{/each}
+					{:else}
+						<option value="codex">Codex</option>
+						<option value="deepseek">DeepSeek R1</option>
+					{/if}
+					<option value="both">Dual Compare</option>
+					<option value="consensus">Consensus</option>
+				</optgroup>
+				{#if kmitlModels.length > 0}
+					<optgroup label="KMITL AI GPU (Live)">
+						{#each kmitlModels as km}
+							<option value={`kmitl:${km.id}`}>
+								{km.id}{km.size_mb ? ` (${(km.size_mb / 1024).toFixed(1)}GB)` : ''}
+							</option>
+						{/each}
+					</optgroup>
 				{/if}
-				<option value="both">Dual Compare</option>
-				<option value="consensus">Consensus</option>
 			</select>
 		</div>
 	</div>
