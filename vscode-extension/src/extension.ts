@@ -90,9 +90,11 @@ async function submitAndAwaitTask(
 class ProxmoxBridgeSidebarProvider implements vscode.WebviewViewProvider {
 	public static readonly viewType = 'proxmoxBridge.chatView';
 	private _view?: vscode.WebviewView;
-	private _history: Array<{ role: 'user' | 'assistant'; text: string }> = [];
+	private _history: Array<{ role: 'user' | 'assistant'; text: string; meta?: string }> = [];
 
-	constructor(private readonly _context: vscode.ExtensionContext) {}
+	constructor(private readonly _context: vscode.ExtensionContext) {
+		this._history = this._context.globalState.get<Array<{ role: 'user' | 'assistant'; text: string; meta?: string }>>('chatMessages', []);
+	}
 
 	public resolveWebviewView(webviewView: vscode.WebviewView) {
 		this._view = webviewView;
@@ -127,9 +129,48 @@ class ProxmoxBridgeSidebarProvider implements vscode.WebviewViewProvider {
 				webviewView.webview.postMessage({
 					type: 'modelsLoaded',
 					selectedProvider: savedProvider,
-					kmitlModels
+					kmitlModels,
+					savedMessages: this._history
 				});
 				pushActiveFile();
+			} else if (msg.type === 'openHistory') {
+				try {
+					const cfg = getConfig();
+					const res = await fetch(`${cfg.baseUrl}/api/history?limit=25`, {
+						headers: buildHeaders(cfg.apiKey)
+					});
+					const data: any = await res.json();
+					const list: any[] = Array.isArray(data?.history) ? data.history : [];
+					if (list.length === 0) {
+						vscode.window.showInformationMessage('ยังไม่มีประวัติใน Proxmox Bridge');
+						return;
+					}
+					const picked = await vscode.window.showQuickPick(
+						list.map((h) => ({
+							label: (h.prompt || '(No prompt)').replace(/\s+/g, ' ').slice(0, 75),
+							description: `${h.provider || h.mode || ''} · ${h.date || ''}`,
+							id: h.id
+						})),
+						{ placeHolder: 'เลือกประวัติแชทจาก Proxmox Bridge เพื่อเปิดดู' }
+					);
+					if (!picked) return;
+					const detailRes = await fetch(`${cfg.baseUrl}/api/history?id=${encodeURIComponent(picked.id)}`, {
+						headers: buildHeaders(cfg.apiKey)
+					});
+					const detailData: any = await detailRes.json();
+					const rec = detailData?.task || detailData?.record || list.find((x) => x.id === picked.id);
+					if (!rec) return;
+					const rawReply = rec?.consensus?.finalSolution?.logs || rec?.logs || rec?.deepseek?.logs || rec?.codex?.logs || '(No response recorded)';
+					const cleanReply = String(rawReply).replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
+					this._history = [
+						{ role: 'user', text: rec.prompt || '(No prompt)' },
+						{ role: 'assistant', text: cleanReply, meta: rec.provider || rec.mode || 'Proxmox Bridge' }
+					];
+					await this._context.globalState.update('chatMessages', this._history);
+					webviewView.webview.postMessage({ type: 'loadMessages', messages: this._history });
+				} catch (err: any) {
+					vscode.window.showErrorMessage(`โหลดประวัติไม่สำเร็จ: ${err?.message || err}`);
+				}
 			} else if (msg.type === 'moveRight') {
 				await vscode.commands.executeCommand('workbench.action.focusAuxiliaryBar');
 				vscode.window.showInformationMessage('ลากไอคอนหุ่นยนต์ Proxmox Bridge ไปวางในแถบฝั่งขวาที่เพิ่งเปิดได้เลยครับ (VS Code จะจำตำแหน่งฝั่งขวาให้ถาวร)');
@@ -187,6 +228,7 @@ class ProxmoxBridgeSidebarProvider implements vscode.WebviewViewProvider {
 				}
 			} else if (msg.type === 'clearChat') {
 				this._history = [];
+				await this._context.globalState.update('chatMessages', []);
 			} else if (msg.type === 'sendPrompt') {
 				let userText = String(msg.prompt || '').trim();
 				const provider = String(msg.provider || getConfig().defaultProvider);
@@ -208,13 +250,15 @@ class ProxmoxBridgeSidebarProvider implements vscode.WebviewViewProvider {
 						: basePrompt;
 
 				this._history.push({ role: 'user', text: userText });
+				await this._context.globalState.update('chatMessages', this._history.slice(-30));
 
 				try {
 					const { reply, diff } = await submitAndAwaitTask(contextualPrompt, provider, (stage) => {
 						webviewView.webview.postMessage({ type: 'stage', stage });
 					});
 					const fullText = diff && diff !== '(No files modified)' ? `${reply}\n\n--- Git Diff ---\n${diff}` : reply;
-					this._history.push({ role: 'assistant', text: fullText });
+					this._history.push({ role: 'assistant', text: fullText, meta: provider });
+					await this._context.globalState.update('chatMessages', this._history.slice(-30));
 					webviewView.webview.postMessage({ type: 'reply', text: fullText, provider });
 				} catch (err: any) {
 					webviewView.webview.postMessage({
@@ -483,6 +527,7 @@ class ProxmoxBridgeSidebarProvider implements vscode.WebviewViewProvider {
   <div class="top-strip">
     <span class="top-title">Chat</span>
     <div class="top-actions">
+      <button class="ghost-btn" id="historyBtn" title="เปิดประวัติแชทจาก Proxmox">🕒 History</button>
       <button class="ghost-btn" id="clearBtn" title="เริ่มแชทใหม่">+ New</button>
     </div>
   </div>
@@ -532,7 +577,12 @@ class ProxmoxBridgeSidebarProvider implements vscode.WebviewViewProvider {
     const slashBtn = document.getElementById('slashBtn');
     const slashMenu = document.getElementById('slashMenu');
     const attachedBar = document.getElementById('attachedBar');
+    const historyBtn = document.getElementById('historyBtn');
     const clearBtn = document.getElementById('clearBtn');
+
+    historyBtn.addEventListener('click', () => {
+      vscode.postMessage({ type: 'openHistory' });
+    });
     let attachedFiles = [];
     let activeFile = null;
     let includeActiveFile = true;
@@ -816,6 +866,13 @@ class ProxmoxBridgeSidebarProvider implements vscode.WebviewViewProvider {
         if (msg.selectedProvider) {
           modelSelect.value = msg.selectedProvider;
         }
+        if (Array.isArray(msg.savedMessages) && msg.savedMessages.length > 0) {
+          messagesEl.innerHTML = '';
+          msg.savedMessages.forEach((m) => addMsg(m.role === 'user' ? 'user' : 'ai', m.text, m.meta));
+        }
+      } else if (msg.type === 'loadMessages' && Array.isArray(msg.messages)) {
+        messagesEl.innerHTML = '';
+        msg.messages.forEach((m) => addMsg(m.role === 'user' ? 'user' : 'ai', m.text, m.meta));
       } else if (msg.type === 'activeFileChanged') {
         activeFile = msg.file || null;
         renderAttachedChips();
