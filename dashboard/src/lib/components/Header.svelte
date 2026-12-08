@@ -28,6 +28,10 @@
 	let diskColorClass = $derived(
 		diskPctNum >= 90 ? 'text-rose-400' : diskPctNum >= 75 ? 'text-amber-300' : 'text-zinc-200'
 	);
+
+	let netTok = $derived(
+		tokenStats ? (tokenStats.netTokens ?? Math.max(0, (tokenStats.totalTokens || 0) - (tokenStats.cachedTokens || 0))) : 0
+	);
 </script>
 
 <header class="border-b border-zinc-800/80 bg-zinc-950 px-4 sm:px-6 h-14 flex items-center justify-between gap-3 text-xs">
@@ -39,100 +43,68 @@
 		</span>
 	</div>
 
-	<!-- System Badges: AI Engines, Queue, Disk Free, RAM, Tokens -->
+	<!-- System Badges & Grouped Right Menu -->
 	<div class="flex items-center gap-2 font-mono text-[11px] text-zinc-400">
-		<!-- OpenAI Codex Auth -->
-		<div class="flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-zinc-900/90 border border-zinc-800 text-zinc-300" title="OpenAI Codex CLI ({status?.codexVersion || 'codex'})">
-			<span class="size-1.5 rounded-full bg-emerald-500"></span>
-			<span>{status?.codexAuth || 'ChatGPT Plus'}</span>
-		</div>
-
-		<!-- KMITL GPU Cluster -->
-		<div class="hidden sm:flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-zinc-900/90 border border-zinc-800 text-zinc-300" title="DeepSeek R1 14b (CS KMITL GPU · 16K Context)">
-			<span class="size-1.5 rounded-full bg-zinc-400"></span>
-			<span>KMITL GPU (14b)</span>
-		</div>
-
-		<!-- Live Redis Queue Status -->
+		<!-- Compact Live Queue Pill -->
 		<button 
 			type="button"
 			onclick={onOpenQueue}
 			class="flex items-center gap-1.5 px-2.5 py-1 rounded-md border transition-colors cursor-pointer {isRedisOnline ? (isBusy ? 'bg-zinc-900 hover:bg-zinc-800 border-amber-500/50 text-amber-200' : 'bg-zinc-900 hover:bg-zinc-800 border-zinc-800 text-zinc-300') : 'bg-rose-950/20 border-rose-900/40 text-rose-300'}"
-			title={isRedisOnline ? `Job queue: ${queueWait} waiting, ${queueRun} processing` : 'Redis Queue Offline'}
+			title={isRedisOnline ? `Redis Queue: ${queueWait} waiting, ${queueRun} running` : 'Redis Queue Offline'}
 		>
-			<Layers class="size-3 text-zinc-400" strokeWidth={1.5} />
-			<span>Queue:</span>
+			<Layers class="size-3 text-zinc-500" strokeWidth={1.5} />
 			{#if isRedisOnline}
-				<strong class="tabular-nums {queueWait > 0 ? 'text-amber-300' : 'text-zinc-200'}">{queueWait} wait</strong>
-				<span class="text-zinc-600">·</span>
-				<strong class="tabular-nums {queueRun > 0 ? 'text-emerald-400' : 'text-zinc-400'}">{queueRun} run</strong>
+				<strong class="tabular-nums {queueWait > 0 ? 'text-amber-300' : 'text-zinc-300'}">{queueWait}</strong>
+				<span class="text-zinc-600">/</span>
+				<strong class="tabular-nums {queueRun > 0 ? 'text-emerald-400' : 'text-zinc-400'}">{queueRun}</strong>
 			{:else}
 				<strong class="text-rose-400">Offline</strong>
 			{/if}
 		</button>
 
-		<!-- Remaining Disk Space -->
-		<div 
-			class="flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-zinc-900/90 border border-zinc-800 text-zinc-300"
-			title="Free disk space: {status?.diskFree || 'N/A'}"
+		<!-- Combined System Metrics Pill (Hover for full Disk / RAM / Net Tok / Engines) -->
+		<div
+			class="hidden sm:flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-zinc-900/80 border border-zinc-800 text-zinc-400 cursor-default"
+			title={`Engines: ${status?.codexAuth || 'ChatGPT Plus'} + KMITL GPU (14b)\nDisk Free: ${status?.diskFree || 'N/A'} (${status?.diskPercent || 'N/A'})\nRAM: ${status?.memoryUsage || 'N/A'}\nNet Tokens: ${fmtTokens(netTok)}`}
 		>
-			<HardDrive class="size-3 {diskColorClass} shrink-0" strokeWidth={1.5} />
-			<span class="text-zinc-400">Disk:</span>
-			<strong class="tabular-nums {diskColorClass}">{status?.diskFree || '...'}</strong>
+			<span class="size-1.5 rounded-full {diskPctNum >= 90 ? 'bg-rose-500' : 'bg-emerald-500'}"></span>
+			<span class="text-zinc-300">{status?.memoryUsage ? `RAM ${status.memoryUsage}` : 'System: OK'}</span>
 		</div>
 
-		<!-- RAM Usage -->
-		<div 
-			class="hidden md:flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-zinc-900/90 border border-zinc-800 text-zinc-300"
-			title="หน่วยความจำ RAM ของ Proxmox CT"
-		>
-			<Cpu class="size-3 text-zinc-400 shrink-0" strokeWidth={1.5} />
-			<span class="text-zinc-400">RAM:</span>
-			<span class="tabular-nums">{status?.memoryUsage || '...'}</span>
+		<!-- Grouped Right Actions: Analytics | Models | Repo -->
+		<div class="flex items-center rounded-md bg-zinc-900/90 border border-zinc-800 divide-x divide-zinc-800 overflow-hidden font-sans">
+			{#if onOpenMetrics}
+				<button 
+					onclick={onOpenMetrics}
+					class="flex items-center gap-1.5 px-2.5 py-1 hover:bg-zinc-800 text-zinc-300 hover:text-zinc-100 transition-colors cursor-pointer"
+					title="Analytics & Workspace Git Ops"
+				>
+					<BarChart3 class="size-3 text-indigo-400" strokeWidth={1.5} />
+					<span class="hidden md:inline font-medium">Analytics</span>
+				</button>
+			{/if}
+
+			{#if onOpenSettings}
+				<button 
+					onclick={onOpenSettings}
+					class="flex items-center gap-1.5 px-2.5 py-1 hover:bg-zinc-800 text-zinc-300 hover:text-zinc-100 transition-colors cursor-pointer"
+					title="ตั้งค่า AI Models"
+				>
+					<Settings class="size-3 text-zinc-400" strokeWidth={1.5} />
+					<span class="hidden md:inline font-medium">Models</span>
+				</button>
+			{/if}
+
+			<a 
+				href="https://github.com/techasit5415/proxmox-codex-bridge" 
+				target="_blank" 
+				rel="noreferrer"
+				class="flex items-center gap-1 px-2.5 py-1 hover:bg-zinc-800 text-zinc-400 hover:text-zinc-100 transition-colors"
+				title="GitHub Repository"
+			>
+				<ExternalLink class="size-3 text-zinc-500" strokeWidth={1.5} />
+				<span class="hidden lg:inline">Repo</span>
+			</a>
 		</div>
-
-		<!-- Net Tokens -->
-		{#if tokenStats}
-			{@const netTok = tokenStats.netTokens ?? Math.max(0, (tokenStats.totalTokens || 0) - (tokenStats.cachedTokens || 0))}
-			<div 
-				class="hidden lg:flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-zinc-900/90 border border-zinc-800 text-zinc-300"
-				title="Net Tokens: {fmtTokens(netTok)}"
-			>
-				<span class="text-zinc-400">Net Tok:</span>
-				<strong class="tabular-nums text-zinc-200">{fmtTokens(netTok)}</strong>
-			</div>
-		{/if}
-
-		{#if onOpenMetrics}
-			<button 
-				onclick={onOpenMetrics}
-				class="flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-300 transition-colors cursor-pointer font-sans"
-				title="Analytics & Workspace Git Ops"
-			>
-				<BarChart3 class="size-3 text-indigo-400" strokeWidth={1.5} />
-				<span class="font-medium">Analytics</span>
-			</button>
-		{/if}
-
-		{#if onOpenSettings}
-			<button 
-				onclick={onOpenSettings}
-				class="flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-300 transition-colors cursor-pointer font-sans"
-				title="ตั้งค่า AI Models"
-			>
-				<Settings class="size-3 text-zinc-400" strokeWidth={1.5} />
-				<span class="font-medium">Models</span>
-			</button>
-		{/if}
-
-		<a 
-			href="https://github.com/techasit5415/proxmox-codex-bridge" 
-			target="_blank" 
-			rel="noreferrer"
-			class="text-zinc-400 hover:text-zinc-200 transition-colors flex items-center gap-1 pl-1"
-		>
-			<span>Repo</span>
-			<ExternalLink class="size-3 text-zinc-500" strokeWidth={1.5} />
-		</a>
 	</div>
 </header>

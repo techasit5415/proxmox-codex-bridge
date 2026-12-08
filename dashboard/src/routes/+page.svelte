@@ -37,6 +37,7 @@
 	let showSettingsModal = $state<boolean>(false);
 	let showQueueModal = $state<boolean>(false);
 	let showMetricsModal = $state<boolean>(false);
+	let showQuickCommand = $state<boolean>(false);
 	let currentEventSource: EventSource | null = null;
 
 	// History state
@@ -589,9 +590,9 @@
 	/>
 
 	<!-- Main Workspace Grid -->
-	<div class="flex-1 max-w-7xl w-full mx-auto p-4 sm:p-5 flex flex-col lg:flex-row gap-5">
-		<!-- Left Sidebar -->
-		<aside class="w-full lg:w-72 flex flex-col gap-3.5 shrink-0">
+	<div class="flex-1 max-w-7xl w-full mx-auto p-4 sm:p-6 flex flex-col lg:flex-row gap-6">
+		<!-- Left Sidebar (locked 272px for wider workspace) -->
+		<aside class="w-full lg:w-[272px] flex flex-col gap-4 shrink-0">
 			<WorkspaceSidebar 
 				{workspaces} 
 				{activeWs} 
@@ -615,16 +616,10 @@
 				onOpenQueue={() => (showQueueModal = true)}
 				onWatchJob={handleWatchJob}
 			/>
-
-			<QuickCommand 
-				activeWs={activeWs === 'all' || activeWs === 'auto-temp' ? (workspaces.find(w => !w.startsWith('temp-')) || 'demo-project') : activeWs} 
-				onRunCommand={runTerminalCommand} 
-				isRunning={isRunningCmd} 
-			/>
 		</aside>
 
 		<!-- Main Content Area -->
-		<main class="flex-1 flex flex-col gap-4 min-w-0">
+		<main class="flex-1 flex flex-col gap-5 min-w-0">
 			<TaskInput 
 				bind:prompt 
 				bind:branch 
@@ -635,10 +630,20 @@
 				{models}
 				{selectedTaskId} 
 				{isExecuting} 
+				{showQuickCommand}
+				onToggleQuickCommand={() => (showQuickCommand = !showQuickCommand)}
 				onExecute={executeTask} 
 				onClearSelected={clearSelectedTask}
 				onSelectWorkspace={selectWorkspace}
 			/>
+
+			{#if showQuickCommand}
+				<QuickCommand 
+					activeWs={activeWs === 'all' || activeWs === 'auto-temp' ? (workspaces.find(w => !w.startsWith('temp-')) || 'demo-project') : activeWs} 
+					onRunCommand={runTerminalCommand} 
+					isRunning={isRunningCmd} 
+				/>
+			{/if}
 
 			<ResultsViewer 
 				{singleResult} 

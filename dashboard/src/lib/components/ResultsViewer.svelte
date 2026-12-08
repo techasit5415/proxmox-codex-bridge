@@ -375,40 +375,25 @@
 			{:else if terminalLogs}
 				<pre class="text-zinc-300 whitespace-pre-wrap">{terminalLogs}</pre>
 			{:else}
-				<!-- Redesigned Interactive Empty State (Consensus UX) -->
-				<div class="max-w-3xl mx-auto py-4 flex flex-col gap-5 font-sans">
-					<div class="text-center flex flex-col items-center gap-1.5">
-						<div class="w-10 h-10 rounded-full bg-indigo-500/10 border border-indigo-500/30 flex items-center justify-center mb-1">
-							<Sparkles class="w-5 h-5 text-indigo-400" />
+				<!-- Minimal Empty State with Compact Starter Chips -->
+				<div class="max-w-2xl mx-auto py-8 flex flex-col gap-6 font-sans">
+					<div class="text-center flex flex-col items-center gap-2">
+						<div class="w-9 h-9 rounded-full bg-indigo-500/10 border border-indigo-500/30 flex items-center justify-center">
+							<Sparkles class="w-4 h-4 text-indigo-400" />
 						</div>
-						<h2 class="text-base font-bold text-zinc-100">วันนี้อยากให้ช่วยอะไร?</h2>
-						<p class="text-xs text-zinc-400 max-w-lg">
-							คุณกำลังอยู่ในโหมด <strong class="text-cyan-300">{wsDetails?.name ? `โปรเจกต์ ${wsDetails.name}` : 'Auto Temp (ไม่เลือกโปรเจกต์)'}</strong> — พิมพ์คำสั่งด้านบน หรือคลิกเลือกการ์ดตัวอย่างด้านล่างเพื่อเริ่มงานได้ทันที
-						</p>
+						<h2 class="text-sm font-semibold text-zinc-200">วันนี้อยากให้ช่วยอะไร?</h2>
 					</div>
 
-					<!-- Quick Starter Cards -->
-					<div class="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+					<!-- Compact Starter Chips (Description in Hover Tooltip) -->
+					<div class="flex flex-wrap items-center justify-center gap-2.5">
 						{#each quickStarters as starter}
 							<button
 								onclick={() => onApplyStarter && onApplyStarter(starter.prompt, starter.provider)}
-								class="text-left p-3.5 rounded-xl border transition flex flex-col justify-between gap-2 cursor-pointer group {starter.color}"
+								title={`${starter.title}\n${starter.desc}`}
+								class="px-3.5 py-2 rounded-lg border transition flex items-center gap-2 cursor-pointer group text-xs font-medium text-zinc-200 hover:text-white {starter.color}"
 							>
-								<div class="flex flex-col gap-1">
-									<div class="flex items-center justify-between gap-2">
-										<span class="font-bold text-xs text-zinc-100 group-hover:underline">{starter.title}</span>
-										<span class="text-[10px] px-2 py-0.5 rounded-full bg-zinc-950/60 border border-zinc-700/60 font-mono shrink-0">
-											{starter.badge}
-										</span>
-									</div>
-									<p class="text-[11px] text-zinc-300/80 leading-relaxed">
-										{starter.desc}
-									</p>
-								</div>
-								<div class="flex items-center gap-1 text-[11px] font-medium opacity-80 group-hover:opacity-100">
-									<span>คลิกเพื่อใช้เทมเพลตนี้</span>
-									<ArrowRight class="w-3 h-3 transition group-hover:translate-x-0.5" />
-								</div>
+								<Sparkles class="w-3.5 h-3.5 opacity-80 group-hover:opacity-100 shrink-0" />
+								<span>{starter.badge}</span>
 							</button>
 						{/each}
 					</div>

@@ -283,33 +283,28 @@
 			{@const badge = getBadgeInfo(item)}
 			<button
 				onclick={() => onSelectTask(item)}
-				class="w-full text-left p-2.5 rounded-lg text-xs transition-colors border flex flex-col gap-1 cursor-pointer {selectedTaskId === item.id ? 'bg-zinc-800/90 border-zinc-600 text-zinc-100 shadow-xs' : 'bg-zinc-950/40 border-zinc-850 text-zinc-400 hover:bg-zinc-850/50 hover:text-zinc-200'}"
+				title={`Workspace: ${formatWorkspaceLabel(item.workspace)} | Tokens: ${fmtTokens(getNetTokens(item.tokens))} net (${fmtTokens(item.tokens?.total_tokens)} total)\n${item.prompt || ''}`}
+				class="w-full text-left px-2.5 py-2 rounded-lg text-xs transition-colors border flex flex-col gap-1 cursor-pointer {selectedTaskId === item.id ? 'bg-zinc-800/90 border-zinc-600 text-zinc-100 shadow-xs' : 'bg-zinc-950/40 border-zinc-850 text-zinc-400 hover:bg-zinc-850/50 hover:text-zinc-200'}"
 			>
-				<div class="flex items-center justify-between font-mono text-[10px]">
-					<div class="flex items-center gap-1">
-						<span class="px-1.5 py-0.2 rounded font-medium {badge.class}">
+				<div class="flex items-center justify-between gap-1.5 font-mono text-[10px]">
+					<div class="flex items-center gap-1 min-w-0">
+						<span class="px-1.5 py-0.2 rounded font-medium shrink-0 {badge.class}">
 							{badge.label}
 						</span>
 						{#if item.attachments && item.attachments.length > 0}
 							<span
-								class="px-1.5 py-0.2 rounded bg-indigo-950/60 text-indigo-300 border border-indigo-500/40 flex items-center gap-1"
+								class="px-1 py-0.2 rounded bg-indigo-950/60 text-indigo-300 border border-indigo-500/40 flex items-center gap-0.5 shrink-0"
 								title={item.attachments.map(a => a.name).join(', ')}
 							>
 								<Paperclip class="size-2.5" strokeWidth={1.5} />
-								<span>{item.attachments.length} ไฟล์</span>
+								<span>{item.attachments.length}</span>
 							</span>
 						{/if}
 					</div>
-					<span class="text-zinc-500">{formatTime(item.timestamp)}</span>
+					<span class="text-zinc-500 shrink-0">{formatTime(item.timestamp)}</span>
 				</div>
-				<div class="text-[11px] line-clamp-2 text-zinc-200 font-sans leading-snug">
+				<div class="text-[11px] truncate text-zinc-200 font-sans leading-snug">
 					{item.prompt || '(No prompt)'}
-				</div>
-				<div class="flex items-center justify-between font-mono text-[10px] text-zinc-500 pt-0.5">
-					<span class="truncate max-w-[125px]" title={item.workspace}>{formatWorkspaceLabel(item.workspace)}</span>
-					<span class="text-zinc-400" title="Net: {fmtTokens(getNetTokens(item.tokens))} | Total: {fmtTokens(item.tokens?.total_tokens)}">
-						{fmtTokens(getNetTokens(item.tokens))} net
-					</span>
 				</div>
 			</button>
 		{:else}
