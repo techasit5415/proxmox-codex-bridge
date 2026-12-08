@@ -870,7 +870,8 @@ export async function buildWorkspaceSnapshot(runDir: string, maxTotalChars = 100
 export async function callKmitlDeepSeekStream(
 	messages: Array<{ role: string; content: string }>,
 	numCtx = 16384,
-	modelOverride?: string
+	modelOverride?: string,
+	signal?: AbortSignal
 ): Promise<{
 	thinking: string;
 	reply: string;
@@ -883,6 +884,7 @@ export async function callKmitlDeepSeekStream(
 	const targetModel = modelOverride?.trim() || configuredDefault || envConfig.defaultLocalModel;
 	const res = await fetch(envConfig.kmitlChatUrl, {
 		method: 'POST',
+		signal,
 		headers: {
 			'Authorization': `Bearer ${envConfig.kmitlToken}`,
 			'Content-Type': 'application/json'

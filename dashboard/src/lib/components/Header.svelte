@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { ExternalLink, Settings, HardDrive, Layers, Cpu, Radio, BarChart3 } from 'lucide-svelte';
+	import { ExternalLink, Settings, HardDrive, Layers, Cpu, Radio, BarChart3, Monitor } from 'lucide-svelte';
 	import type { SystemStatus, TokenStats } from '../types';
 	import { fmtTokens } from '../types';
 
@@ -73,6 +73,11 @@
 
 		<!-- Grouped Right Actions: Analytics | Models | Repo -->
 		<div class="flex items-center rounded-md bg-zinc-900/90 border border-zinc-800 divide-x divide-zinc-800 overflow-hidden font-sans">
+			<a href="/browser-lab" aria-label="Browser Lab" title="Browser Lab"
+				class="flex items-center gap-1.5 px-2.5 py-1 hover:bg-zinc-800 text-zinc-300 hover:text-zinc-100">
+				<Monitor class="size-3 text-indigo-400" strokeWidth={1.5} />
+				<span class="hidden md:inline font-medium">Browser Lab</span>
+			</a>
 			{#if onOpenMetrics}
 				<button 
 					onclick={onOpenMetrics}
