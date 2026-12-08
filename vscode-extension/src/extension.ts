@@ -100,11 +100,10 @@ class ProxmoxBridgeSidebarProvider implements vscode.WebviewViewProvider {
 		webviewView.webview.html = this._getHtml();
 
 		const pushActiveFile = () => {
-			const editor = vscode.window.activeTextEditor;
-			if (!editor || editor.document.uri.scheme !== 'file') {
-				webviewView.webview.postMessage({ type: 'activeFileChanged', file: null });
-				return;
-			}
+			const editor =
+				(vscode.window.activeTextEditor?.document.uri.scheme === 'file' ? vscode.window.activeTextEditor : undefined) ||
+				vscode.window.visibleTextEditors.find((e) => e.document.uri.scheme === 'file');
+			if (!editor) return;
 			const relPath = vscode.workspace.asRelativePath(editor.document.uri);
 			const content = editor.document.getText().slice(0, 12000);
 			webviewView.webview.postMessage({
