@@ -6,6 +6,7 @@ import { saveTaskToHistory } from './history';
 import { detectTaskType, extractThoughtAndBody } from './types';
 import type { AIModelConfig, TaskResult, TestEvidence, TaskJobData, TaskAttachmentMeta } from './types';
 import { getModels } from './models';
+import { envConfig } from './env';
 import {
 	grepWorkspaceCode,
 	selectPromptRelevantFiles,
@@ -15,10 +16,7 @@ import {
 } from './localCodeEngine';
 
 const execAsync = util.promisify(exec);
-export const WORKSPACES_DIR = '/opt/agent-bridge/workspaces';
-const KMITL_API_URL = 'https://aipass.cskmitl.com/api/chat';
-const KMITL_TOKEN = process.env.KMITL_TOKEN || '';
-const DEEPSEEK_MODEL = 'deepseek-r1:14b';
+export const WORKSPACES_DIR = process.env.WORKSPACES_DIR || '';
 
 /**
  * Validates and resolves a workspace name within WORKSPACES_DIR.
@@ -36,7 +34,7 @@ export function resolveSafeWorkspace(workspaceName: string): string {
 		throw new Error('Invalid workspace name: directory separators are forbidden');
 	}
 
-	const root = path.resolve(WORKSPACES_DIR);
+	const root = path.resolve(envConfig.workspacesDir);
 	const target = path.resolve(root, cleanName);
 	const rel = path.relative(root, target);
 
@@ -879,11 +877,11 @@ export async function callKmitlDeepSeekStream(
 	cachedTokens: number;
 }> {
 	const configuredDefault = getModels().find((m) => m.id === 'deepseek')?.modelId?.trim();
-	const targetModel = modelOverride?.trim() || configuredDefault || DEEPSEEK_MODEL;
-	const res = await fetch(KMITL_API_URL, {
+	const targetModel = modelOverride?.trim() || configuredDefault || envConfig.defaultLocalModel;
+	const res = await fetch(envConfig.kmitlChatUrl, {
 		method: 'POST',
 		headers: {
-			'Authorization': `Bearer ${KMITL_TOKEN}`,
+			'Authorization': `Bearer ${envConfig.kmitlToken}`,
 			'Content-Type': 'application/json'
 		},
 		body: JSON.stringify({

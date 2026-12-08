@@ -1,9 +1,9 @@
 import fs from 'fs';
 import path from 'path';
 import type { TaskRecord, TokenUsage, TestEvidence } from './types';
+import { envConfig } from './env';
 export type { TaskRecord };
 
-const HISTORY_FILE = '/opt/agent-bridge/tasks_history.json';
 const SESSIONS_BASE = '/root/.codex/sessions';
 
 function getCodexSessionFiles(dir: string): string[] {
@@ -25,8 +25,8 @@ function getCodexSessionFiles(dir: string): string[] {
 
 export function loadExistingHistory(): TaskRecord[] {
 	try {
-		if (fs.existsSync(HISTORY_FILE)) {
-			const data = fs.readFileSync(HISTORY_FILE, 'utf8');
+		if (fs.existsSync(envConfig.historyFile)) {
+			const data = fs.readFileSync(envConfig.historyFile, 'utf8');
 			if (!data.trim()) return [];
 			const parsed = JSON.parse(data);
 			return Array.isArray(parsed) ? parsed : [];
@@ -58,10 +58,11 @@ export function loadHistorySummaries(limit = 40): TaskRecord[] {
 
 export function saveHistory(records: TaskRecord[]) {
 	try {
-		fs.mkdirSync(path.dirname(HISTORY_FILE), { recursive: true });
-		const tmpFile = `${HISTORY_FILE}.tmp.${Date.now()}.${Math.random().toString(36).slice(2, 6)}`;
+		const historyFile = envConfig.historyFile;
+		fs.mkdirSync(path.dirname(historyFile), { recursive: true });
+		const tmpFile = `${historyFile}.tmp.${Date.now()}.${Math.random().toString(36).slice(2, 6)}`;
 		fs.writeFileSync(tmpFile, JSON.stringify(records, null, 2), 'utf8');
-		fs.renameSync(tmpFile, HISTORY_FILE);
+		fs.renameSync(tmpFile, historyFile);
 	} catch (e) {
 		console.error('Error saving history file:', e);
 	}
@@ -75,7 +76,7 @@ export function saveTaskToHistory(task: Omit<TaskRecord, 'id' | 'timestamp' | 'd
 		timestamp: task.timestamp || now,
 		date: task.date || new Date(now).toISOString(),
 		workspace: task.workspace || 'Android-Tv',
-		provider: task.provider || 'Codex (gpt-6.1-sol)',
+		provider: task.provider || envConfig.codexModelLabel,
 		prompt: task.prompt || '',
 		branch: task.branch || 'main',
 		status: task.status || 'Clean',
@@ -139,7 +140,7 @@ export function scanAndSyncCodexSessions(): TaskRecord[] {
 			const stat = fs.statSync(file);
 			const lines = fs.readFileSync(file, 'utf8').split('\n');
 
-			let cwd = '/opt/agent-bridge/workspaces/Android-Tv';
+			let cwd = envConfig.workspacesDir;
 			let prompt = '';
 			let reply = '';
 			let tokens = { total_tokens: 0, input_tokens: 0, cached_input_tokens: 0, output_tokens: 0 };
@@ -224,7 +225,7 @@ export function scanAndSyncCodexSessions(): TaskRecord[] {
 				timestamp: fileTimestamp,
 				date: new Date(fileTimestamp).toISOString(),
 				workspace: wsName,
-				provider: 'Codex (gpt-6.1-sol)',
+				provider: envConfig.codexModelLabel,
 				prompt: prompt,
 				branch: 'main',
 				status: reply ? 'Completed' : 'Archived session',

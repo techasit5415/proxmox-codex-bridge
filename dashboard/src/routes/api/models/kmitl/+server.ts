@@ -1,5 +1,6 @@
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
+import { envConfig } from '$lib/env';
 
 export interface KmitlModelInfo {
 	id: string;
@@ -22,9 +23,9 @@ export const GET: RequestHandler = async ({ url }) => {
 		return json({ success: true, cached: true, models: cachedModels });
 	}
 
-	const token = process.env.KMITL_TOKEN?.trim() || '';
+	const token = envConfig.kmitlToken;
 	try {
-		const res = await fetch('https://aipass.cskmitl.com/v1/models', {
+		const res = await fetch(envConfig.kmitlModelsUrl, {
 			headers: token ? { Authorization: `Bearer ${token}` } : {},
 			signal: AbortSignal.timeout(8000)
 		});

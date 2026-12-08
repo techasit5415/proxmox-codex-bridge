@@ -1,53 +1,53 @@
 import fs from 'fs';
-import path from 'path';
 import type { AIModelConfig } from './types';
+import { envConfig } from './env';
 
-const MODELS_FILE = fs.existsSync('/opt/agent-bridge') 
-	? '/opt/agent-bridge/models.json'
-	: path.resolve('models.json');
-
-export const DEFAULT_MODELS: AIModelConfig[] = [
-	{
-		id: 'codex',
-		name: 'OpenAI Codex (ChatGPT)',
-		type: 'cli',
-		badge: 'Codex (ChatGPT)',
-		color: 'emerald',
-		active: true,
-		inConsensus: true,
-		isBuiltin: true
-	},
-	{
-		id: 'deepseek',
-		name: 'DeepSeek R1 (14b GPU)',
-		type: 'ollama',
-		endpoint: 'https://aipass.cskmitl.com/api/chat',
-		apiKey: process.env.KMITL_TOKEN || '',
-		modelId: 'deepseek-r1:14b',
-		badge: 'DeepSeek R1',
-		color: 'violet',
-		active: true,
-		inConsensus: true,
-		isBuiltin: true
-	}
-];
+export function getDefaultModels(): AIModelConfig[] {
+	return [
+		{
+			id: 'codex',
+			name: envConfig.codexModelLabel,
+			type: 'cli',
+			badge: envConfig.codexModelLabel,
+			color: 'emerald',
+			active: true,
+			inConsensus: true,
+			isBuiltin: true
+		},
+		{
+			id: 'deepseek',
+			name: `Local GPU (${envConfig.defaultLocalModel})`,
+			type: 'ollama',
+			endpoint: envConfig.kmitlChatUrl,
+			apiKey: envConfig.kmitlToken,
+			modelId: envConfig.defaultLocalModel,
+			badge: envConfig.defaultLocalModel,
+			color: 'violet',
+			active: true,
+			inConsensus: true,
+			isBuiltin: true
+		}
+	];
+}
 
 export function getModels(): AIModelConfig[] {
+	const modelsFile = envConfig.modelsFile;
 	try {
-		if (fs.existsSync(MODELS_FILE)) {
-			const content = fs.readFileSync(MODELS_FILE, 'utf8');
+		if (fs.existsSync(modelsFile)) {
+			const content = fs.readFileSync(modelsFile, 'utf8');
 			return JSON.parse(content);
 		}
 	} catch (e) {
 		console.error('Failed to read models.json:', e);
 	}
-	saveModels(DEFAULT_MODELS);
-	return DEFAULT_MODELS;
+	const defaults = getDefaultModels();
+	saveModels(defaults);
+	return defaults;
 }
 
 export function saveModels(models: AIModelConfig[]) {
 	try {
-		fs.writeFileSync(MODELS_FILE, JSON.stringify(models, null, 2), 'utf8');
+		fs.writeFileSync(envConfig.modelsFile, JSON.stringify(models, null, 2), 'utf8');
 	} catch (e) {
 		console.error('Failed to save models.json:', e);
 	}
