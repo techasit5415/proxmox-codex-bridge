@@ -4,6 +4,7 @@ export interface TokenUsage {
 	cached_input_tokens: number;
 	output_tokens: number;
 	net_tokens?: number;
+	measurement?: 'measured' | 'partial' | 'unavailable';
 }
 
 export interface TokenStats {

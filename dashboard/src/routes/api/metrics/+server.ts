@@ -1,6 +1,7 @@
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 import { loadExistingHistory } from '$lib/history';
+import { loadTokenMetrics } from '$lib/tokenMetrics';
 
 export interface ProviderMetric {
 	provider: string;
@@ -11,7 +12,7 @@ export interface ProviderMetric {
 	totalTokens: number;
 }
 
-export const GET: RequestHandler = async () => {
+export const GET: RequestHandler = async ({ url }) => {
 	try {
 		const history = loadExistingHistory();
 		const totalTasks = history.length;
@@ -53,10 +54,8 @@ export const GET: RequestHandler = async () => {
 				}
 			}
 
-			const tok =
-				(item.tokens?.total_tokens || 0) +
-				(item.codex?.tokens?.total_tokens || 0) +
-				(item.deepseek?.tokens?.total_tokens || 0);
+			const tok = item.tokens?.total_tokens ??
+				((item.codex?.tokens?.total_tokens || 0) + (item.deepseek?.tokens?.total_tokens || 0));
 			m.totalTokens += tok;
 			totalTokens += tok;
 		}
@@ -75,7 +74,8 @@ export const GET: RequestHandler = async () => {
 				overallPassRate: totalTestRan > 0 ? Math.round((totalTestPassed / totalTestRan) * 100) : null,
 				totalTokens
 			},
-			providers
+			providers,
+			usage: loadTokenMetrics(history, url.searchParams.get('days') === '7' ? 7 : 30)
 		});
 	} catch (err: any) {
 		return json({ error: err.message }, { status: 500 });

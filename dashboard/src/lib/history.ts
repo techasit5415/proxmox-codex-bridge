@@ -2,6 +2,7 @@ import fs from 'fs';
 import path from 'path';
 import type { TaskRecord, TokenUsage, TestEvidence } from './types';
 import { envConfig } from './env';
+import { recordTokenMetrics } from './tokenMetrics';
 export type { TaskRecord };
 
 const SESSIONS_BASE = '/root/.codex/sessions';
@@ -101,6 +102,7 @@ export function saveTaskToHistory(task: Omit<TaskRecord, 'id' | 'timestamp' | 'd
 	}
 
 	saveHistory(history);
+	recordTokenMetrics(record);
 	return record;
 }
 

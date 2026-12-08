@@ -4,7 +4,7 @@ import path from 'path';
 import fs from 'fs';
 import { saveTaskToHistory } from './history';
 import { detectTaskType, extractThoughtAndBody } from './types';
-import type { AIModelConfig, TaskResult, TestEvidence, TaskJobData, TaskAttachmentMeta } from './types';
+import type { AIModelConfig, TaskResult, TestEvidence, TaskJobData, TaskAttachmentMeta, TokenUsage } from './types';
 import { getModels } from './models';
 import { envConfig } from './env';
 import {
@@ -105,10 +105,12 @@ export function execCodexWithStdin(
 	runDir: string,
 	prompt: string,
 	timeoutMs = 15 * 60 * 1000,
-	imagePaths: string[] = []
+	imagePaths: string[] = [],
+	jsonEvents = false
 ): Promise<{ stdout: string; stderr: string }> {
 	return new Promise((resolve, reject) => {
 		const args = ['exec', '--dangerously-bypass-approvals-and-sandbox', '-C', runDir];
+		if (jsonEvents) args.push('--json');
 		for (const imgPath of imagePaths) {
 			if (imgPath && fs.existsSync(imgPath)) {
 				args.push('-i', imgPath);
@@ -192,54 +194,45 @@ export function execCodexWithStdin(
 	});
 }
 
-export function getLatestTokenUsage() {
-	const baseDir = '/root/.codex/sessions';
-	if (!fs.existsSync(baseDir)) return null;
+function recordedTokens(input: number, output: number, cached = 0, measurement: TokenUsage['measurement'] = 'measured'): TokenUsage {
+	return {
+		input_tokens: input, output_tokens: output, cached_input_tokens: cached,
+		total_tokens: input + output, net_tokens: Math.max(0, input + output - cached), measurement
+	};
+}
 
-	function getFiles(dir: string): string[] {
-		let files: string[] = [];
+function addRecordedTokens(...parts: Array<TokenUsage | undefined>): TokenUsage {
+	const available = parts.filter((part): part is TokenUsage => Boolean(part && (part.measurement === 'measured' || part.measurement === 'partial')));
+	const measurement = available.length === 0 ? 'unavailable'
+		: available.length === parts.length && available.every((part) => part.measurement === 'measured') ? 'measured' : 'partial';
+	return recordedTokens(
+		available.reduce((sum, part) => sum + part.input_tokens, 0),
+		available.reduce((sum, part) => sum + part.output_tokens, 0),
+		available.reduce((sum, part) => sum + part.cached_input_tokens, 0),
+		measurement
+	);
+}
+
+async function execMeteredCodex(runDir: string, prompt: string, timeoutMs: number, images: string[] = []) {
+	const { stdout, stderr } = await execCodexWithStdin(runDir, prompt, timeoutMs, images, true);
+	let answer = '';
+	const usage: TokenUsage[] = [];
+	for (const line of stdout.split('\n')) {
 		try {
-			fs.readdirSync(dir, { withFileTypes: true }).forEach((entry) => {
-				const fullPath = path.join(dir, entry.name);
-				if (entry.isDirectory()) files = files.concat(getFiles(fullPath));
-				else if (entry.name.endsWith('.jsonl')) files.push(fullPath);
-			});
-		} catch (e) {}
-		return files;
+			const event = JSON.parse(line);
+			if (event.type === 'item.completed' && event.item?.type === 'agent_message') {
+				answer = event.item.text || answer;
+			}
+			if (event.type === 'turn.completed' && Number.isFinite(event.usage?.input_tokens) && Number.isFinite(event.usage?.output_tokens)) {
+				usage.push(recordedTokens(event.usage.input_tokens, event.usage.output_tokens, event.usage.cached_input_tokens || 0));
+			}
+		} catch {}
 	}
-
-	const allFiles = getFiles(baseDir);
-	if (allFiles.length === 0) return null;
-	allFiles.sort((a, b) => {
-		try {
-			return fs.statSync(b).mtimeMs - fs.statSync(a).mtimeMs;
-		} catch {
-			return 0;
-		}
-	});
-	const latestFile = allFiles[0];
-
-	try {
-		const lines = fs.readFileSync(latestFile, 'utf8').split('\n');
-		let lastUsage: any = null;
-		for (const line of lines) {
-			if (!line.trim()) continue;
-			try {
-				const parsed = JSON.parse(line);
-				const payload = parsed.payload;
-				if (payload?.info?.total_token_usage) lastUsage = payload.info.total_token_usage;
-				else if (payload?.token_usage) lastUsage = payload.token_usage;
-			} catch (e) {}
-		}
-		if (lastUsage) {
-			const total = lastUsage.total_tokens || 0;
-			const cached = lastUsage.cached_input_tokens || 0;
-			lastUsage.net_tokens = Math.max(0, total - cached);
-		}
-		return lastUsage;
-	} catch (e) {
-		return null;
-	}
+	return {
+		answer,
+		logs: [answer || stdout, stderr].filter(Boolean).join('\n').trim(),
+		tokens: addRecordedTokens(...usage)
+	};
 }
 
 export interface WorktreeContext {
@@ -884,6 +877,7 @@ export async function callKmitlDeepSeekStream(
 	promptTokens: number;
 	completionTokens: number;
 	cachedTokens: number;
+	usageReported: boolean;
 }> {
 	const configuredDefault = getModels().find((m) => m.id === 'deepseek')?.modelId?.trim();
 	const targetModel = modelOverride?.trim() || configuredDefault || envConfig.defaultLocalModel;
@@ -914,6 +908,19 @@ export async function callKmitlDeepSeekStream(
 	let promptTokens = 0;
 	let completionTokens = 0;
 	let cachedTokens = 0;
+	let usageReported = false;
+	const consumeLine = (line: string) => {
+		if (!line.trim()) return;
+		try {
+			const json = JSON.parse(line);
+			if (json.message?.thinking) thinking += json.message.thinking;
+			if (json.message?.content) reply += json.message.content;
+			if (Number.isFinite(json.prompt_eval_count)) promptTokens = json.prompt_eval_count;
+			if (Number.isFinite(json.eval_count)) completionTokens = json.eval_count;
+			if (Number.isFinite(json.prompt_eval_count) && Number.isFinite(json.eval_count)) usageReported = true;
+			if (Number.isFinite(json.prompt_eval_cached_count)) cachedTokens = json.prompt_eval_cached_count;
+		} catch {}
+	};
 
 	if (reader) {
 		while (true) {
@@ -922,21 +929,12 @@ export async function callKmitlDeepSeekStream(
 			buffer += decoder.decode(value, { stream: true });
 			const lines = buffer.split('\n');
 			buffer = lines.pop() || '';
-			for (const line of lines) {
-				if (!line.trim()) continue;
-				try {
-					const json = JSON.parse(line);
-					if (json.message?.thinking) thinking += json.message.thinking;
-					if (json.message?.content) reply += json.message.content;
-					if (json.prompt_eval_count) promptTokens = json.prompt_eval_count;
-					if (json.eval_count) completionTokens = json.eval_count;
-					if (json.prompt_eval_cached_count) cachedTokens = json.prompt_eval_cached_count;
-				} catch {}
-			}
+			for (const line of lines) consumeLine(line);
 		}
+		consumeLine(buffer + decoder.decode());
 	}
 
-	return { thinking, reply, promptTokens, completionTokens, cachedTokens };
+	return { thinking, reply, promptTokens, completionTokens, cachedTokens, usageReported };
 }
 
 /**
@@ -1236,23 +1234,18 @@ ${question}`;
 
 	const absImagePaths = imageRelPaths.map(rel => path.join(runDir, rel));
 
-	let stdout = '';
-	let stderr = '';
-	const res = await execCodexWithStdin(runDir, effectivePrompt, 15 * 60 * 1000, absImagePaths);
-	stdout = res.stdout;
-	stderr = res.stderr;
+	const res = await execMeteredCodex(runDir, effectivePrompt, 15 * 60 * 1000, absImagePaths);
 	const { stdout: diff } = await execAsync('git diff', { cwd: runDir });
 	const { stdout: status } = await execAsync('git status -s', { cwd: runDir });
-	const tokens = getLatestTokenUsage();
 
 	return {
 		provider: 'Codex',
 		branch: branchName,
 		status: status.trim() || 'Clean',
 		diff: diff.trim() || '(No tracked files modified)',
-		logs: (stdout + '\n' + stderr).trim(),
-		answer: stdout.trim() || undefined,
-		tokens: tokens || { total_tokens: 0, input_tokens: 0, cached_input_tokens: 0, output_tokens: 0, net_tokens: 0 }
+		logs: res.logs,
+		answer: res.answer || undefined,
+		tokens: res.tokens
 	};
 }
 
@@ -1359,9 +1352,7 @@ ${toolInstructions}${languageRule}`
 	const MAX_SELF_REPAIR_ROUNDS = taskType === 'code' ? 2 : 0;
 	let allThinking: string[] = [];
 	let finalReply = '';
-	let totalPromptTokens = 0;
-	let totalCompletionTokens = 0;
-	let totalCachedTokens = 0;
+	const usage: Array<TokenUsage | undefined> = [];
 	const allModifiedFiles = new Set<string>();
 	let latestTestEvidence: TestEvidence | undefined;
 
@@ -1371,9 +1362,9 @@ ${toolInstructions}${languageRule}`
 			if (step.thinking) {
 				allThinking.push(turn === 0 && allThinking.length === 0 ? step.thinking : `[Turn ${turn + 1} Thinking]\n${step.thinking}`);
 			}
-			totalPromptTokens += step.promptTokens || 35;
-			totalCompletionTokens += step.completionTokens || 0;
-			totalCachedTokens += step.cachedTokens || 0;
+			usage.push(step.usageReported
+				? recordedTokens(step.promptTokens, step.completionTokens, step.cachedTokens)
+				: undefined);
 			finalReply = step.reply;
 
 			// Check if DeepSeek invoked any [TOOL:...] commands
@@ -1505,8 +1496,6 @@ ${toolInstructions}${languageRule}`
 
 	const combinedThinking = allThinking.join('\n\n');
 	const fullLogs = combinedThinking ? `<think>\n${combinedThinking}\n</think>\n\n${finalReply}` : finalReply;
-	const totalTokens = totalPromptTokens + totalCompletionTokens;
-	const netTokens = Math.max(0, totalTokens - totalCachedTokens);
 	const modifiedFiles = allModifiedFiles.size;
 
 	const { stdout: diff } = await execAsync('git diff', { cwd: runDir });
@@ -1519,13 +1508,7 @@ ${toolInstructions}${languageRule}`
 		diff: diff.trim() || (modifiedFiles > 0 ? `(${modifiedFiles} files created/modified - untracked)` : '(No files modified)'),
 		logs: fullLogs.trim(),
 		testEvidence: latestTestEvidence,
-		tokens: {
-			total_tokens: totalTokens,
-			input_tokens: totalPromptTokens,
-			cached_input_tokens: totalCachedTokens,
-			output_tokens: totalCompletionTokens,
-			net_tokens: netTokens
-		}
+		tokens: addRecordedTokens(...usage)
 	};
 }
 
@@ -1558,7 +1541,7 @@ Do not output git diff markers directly, just output the complete file contents 
 
 	let reply = '';
 	let thinking = '';
-	let totalTokens = 0;
+	let tokens: TokenUsage | undefined;
 
 	if (modelConfig.type === 'anthropic') {
 		const res = await fetch('https://api.anthropic.com/v1/messages', {
@@ -1584,7 +1567,11 @@ Do not output git diff markers directly, just output the complete file contents 
 			if (block.type === 'text') reply += block.text;
 			if (block.type === 'thinking') thinking += block.thinking;
 		}
-		totalTokens = (data.usage?.input_tokens || 0) + (data.usage?.output_tokens || 0);
+		const usage = data.usage;
+		if (Number.isFinite(usage?.input_tokens) && Number.isFinite(usage?.output_tokens)) {
+			const cached = usage.cache_read_input_tokens || 0;
+			tokens = recordedTokens(usage.input_tokens + (usage.cache_creation_input_tokens || 0) + cached, usage.output_tokens, cached);
+		}
 	} else if (modelConfig.type === 'openai-compatible') {
 		const endpoint = modelConfig.endpoint || 'https://api.openai.com/v1/chat/completions';
 		const res = await fetch(endpoint, {
@@ -1607,7 +1594,9 @@ Do not output git diff markers directly, just output the complete file contents 
 		}
 		const data = await res.json();
 		reply = data.choices?.[0]?.message?.content || '';
-		totalTokens = data.usage?.total_tokens || 0;
+		if (Number.isFinite(data.usage?.prompt_tokens) && Number.isFinite(data.usage?.completion_tokens)) {
+			tokens = recordedTokens(data.usage.prompt_tokens, data.usage.completion_tokens, data.usage.prompt_tokens_details?.cached_tokens || 0);
+		}
 	} else if (modelConfig.type === 'ollama') {
 		const endpoint = modelConfig.endpoint || 'http://localhost:11434/api/chat';
 		const headers: Record<string, string> = { 'Content-Type': 'application/json' };
@@ -1631,7 +1620,9 @@ Do not output git diff markers directly, just output the complete file contents 
 		const data = await res.json();
 		reply = data.message?.content || '';
 		if (data.message?.thinking) thinking = data.message.thinking;
-		totalTokens = (data.prompt_eval_count || 0) + (data.eval_count || 0);
+		if (Number.isFinite(data.prompt_eval_count) && Number.isFinite(data.eval_count)) {
+			tokens = recordedTokens(data.prompt_eval_count, data.eval_count, data.prompt_eval_cached_count || 0);
+		}
 	}
 
 	let diff = '';
@@ -1665,12 +1656,7 @@ Do not output git diff markers directly, just output the complete file contents 
 		status: 'Success',
 		diff,
 		logs: (thinkSection + reply).trim(),
-		tokens: {
-			total_tokens: totalTokens,
-			input_tokens: 0,
-			cached_input_tokens: 0,
-			output_tokens: totalTokens
-		}
+		tokens: tokens || recordedTokens(0, 0, 0, 'unavailable')
 	};
 }
 
@@ -1825,15 +1811,7 @@ export async function executeTaskPipeline(
 		if (onEvent) await onEvent({ type: 'stage', stage: 'Running Evidence Test Gate...' });
 		const testEvidence = await runTestGate(target);
 
-		const totalTok = (codexRes.tokens?.total_tokens || 0) + (deepseekRes.tokens?.total_tokens || 0);
-		const cachedTok = (codexRes.tokens?.cached_input_tokens || 0) + (deepseekRes.tokens?.cached_input_tokens || 0);
-		const combinedTokens = {
-			total_tokens: totalTok,
-			input_tokens: (codexRes.tokens?.input_tokens || 0) + (deepseekRes.tokens?.input_tokens || 0),
-			cached_input_tokens: cachedTok,
-			output_tokens: (codexRes.tokens?.output_tokens || 0) + (deepseekRes.tokens?.output_tokens || 0),
-			net_tokens: Math.max(0, totalTok - cachedTok)
-		};
+		const combinedTokens = addRecordedTokens(codexRes.tokens, deepseekRes.tokens);
 
 		saveTaskToHistory({
 			id: job.id,
@@ -1954,7 +1932,8 @@ Please provide your rigorous peer review in Thai (and English for technical term
 2. จุดบกพร่อง ช่องโหว่ หรือ Edge Cases ที่อาจเกิดขึ้น (Flaws, Vulnerabilities & Edge Cases)
 3. ข้อเสนอแนะในการปรับปรุงให้สมบูรณ์ยิ่งขึ้น (Actionable Improvements)`;
 
-		let deepseekReviewTokens = { total_tokens: 0, input_tokens: 0, cached_input_tokens: 0, output_tokens: 0 };
+		let deepseekReviewTokens: TokenUsage | undefined;
+		let codexReviewTokens: TokenUsage | undefined;
 		const deepseekReviewPromise = (async () => {
 			const revStep = await callKmitlDeepSeekStream(
 				[
@@ -1963,19 +1942,17 @@ Please provide your rigorous peer review in Thai (and English for technical term
 				],
 				16384
 			);
-			deepseekReviewTokens = {
-				total_tokens: (revStep.promptTokens || 0) + (revStep.completionTokens || 0),
-				input_tokens: revStep.promptTokens || 0,
-				cached_input_tokens: revStep.cachedTokens || 0,
-				output_tokens: revStep.completionTokens || 0
-			};
+			if (revStep.usageReported) {
+				deepseekReviewTokens = recordedTokens(revStep.promptTokens, revStep.completionTokens, revStep.cachedTokens);
+			}
 			const think = revStep.thinking ? `<think>\n${revStep.thinking}\n</think>\n\n` : '';
 			return (think + revStep.reply).trim();
 		})().catch(err => `DeepSeek Review Error: ${err.message}`);
 
 		const codexReviewPromise = (async () => {
-			const res = await execCodexWithStdin(target, codexReviewPrompt, 5 * 60 * 1000);
-			return (res.stdout + '\n' + res.stderr).trim();
+			const res = await execMeteredCodex(target, codexReviewPrompt, 5 * 60 * 1000);
+			codexReviewTokens = res.tokens;
+			return res.logs;
 		})().catch(err => `Codex Review Error: ${err.message}`);
 
 		const [deepseekReviewOfCodex, codexReviewOfDeepSeek] = await Promise.all([
@@ -2047,27 +2024,7 @@ ${mandateRules}`;
 			testEvidence
 		};
 
-		const totalTokens = (codexProp.tokens?.total_tokens || 0) +
-			(deepseekProp.tokens?.total_tokens || 0) +
-			(deepseekReviewTokens.total_tokens || 0) +
-			(finalSolution.tokens?.total_tokens || 0);
-
-		const inputTokens = (codexProp.tokens?.input_tokens || 0) +
-			(deepseekProp.tokens?.input_tokens || 0) +
-			(deepseekReviewTokens.input_tokens || 0) +
-			(finalSolution.tokens?.input_tokens || 0);
-
-		const cachedTokens = (codexProp.tokens?.cached_input_tokens || 0) +
-			(deepseekProp.tokens?.cached_input_tokens || 0) +
-			(deepseekReviewTokens.cached_input_tokens || 0) +
-			(finalSolution.tokens?.cached_input_tokens || 0);
-
-		const outputTokens = (codexProp.tokens?.output_tokens || 0) +
-			(deepseekProp.tokens?.output_tokens || 0) +
-			(deepseekReviewTokens.output_tokens || 0) +
-			(finalSolution.tokens?.output_tokens || 0);
-
-		const netTokens = Math.max(0, totalTokens - cachedTokens);
+		const combinedTokens = addRecordedTokens(codexProp.tokens, deepseekProp.tokens, deepseekReviewTokens, codexReviewTokens, finalSolution.tokens);
 
 		saveTaskToHistory({
 			id: job.id,
@@ -2078,13 +2035,7 @@ ${mandateRules}`;
 			status: 'Consensus Achieved',
 			diff: finalSolution.diff,
 			logs: `=== CONSENSUS FINAL HARMONIZATION ===\n${finalSolution.logs}\n\n=== PEER REVIEW: DEEPSEEK ON CODEX ===\n${deepseekReviewOfCodex}\n\n=== PEER REVIEW: CODEX ON DEEPSEEK ===\n${codexReviewOfDeepSeek}\n\n=== INITIAL CODEX PROPOSAL ===\n${codexProp.logs}\n\n=== INITIAL DEEPSEEK PROPOSAL ===\n${deepseekProp.logs}`,
-			tokens: {
-				total_tokens: totalTokens,
-				input_tokens: inputTokens,
-				cached_input_tokens: cachedTokens,
-				output_tokens: outputTokens,
-				net_tokens: netTokens
-			},
+			tokens: combinedTokens,
 			mode: 'consensus',
 			consensus: consensusData,
 			testEvidence,
@@ -2103,13 +2054,7 @@ ${mandateRules}`;
 			logs: finalSolution.logs,
 			testEvidence,
 			attachments: attachmentSummaryMeta,
-			tokens: {
-				total_tokens: totalTokens,
-				input_tokens: inputTokens,
-				cached_input_tokens: cachedTokens,
-				output_tokens: outputTokens,
-				net_tokens: netTokens
-			}
+			tokens: combinedTokens
 		};
 	}
 
