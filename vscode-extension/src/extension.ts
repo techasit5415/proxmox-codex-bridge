@@ -99,6 +99,27 @@ class ProxmoxBridgeSidebarProvider implements vscode.WebviewViewProvider {
 		webviewView.webview.options = { enableScripts: true };
 		webviewView.webview.html = this._getHtml();
 
+		const pushActiveFile = () => {
+			const editor = vscode.window.activeTextEditor;
+			if (!editor || editor.document.uri.scheme !== 'file') {
+				webviewView.webview.postMessage({ type: 'activeFileChanged', file: null });
+				return;
+			}
+			const relPath = vscode.workspace.asRelativePath(editor.document.uri);
+			const content = editor.document.getText().slice(0, 12000);
+			webviewView.webview.postMessage({
+				type: 'activeFileChanged',
+				file: {
+					name: relPath,
+					content: `File: \`${relPath}\`\n\`\`\`${editor.document.languageId}\n${content}\n\`\`\``
+				}
+			});
+		};
+
+		this._context.subscriptions.push(
+			vscode.window.onDidChangeActiveTextEditor(() => pushActiveFile())
+		);
+
 		webviewView.webview.onDidReceiveMessage(async (msg) => {
 			if (msg.type === 'init') {
 				const savedProvider =
@@ -109,6 +130,10 @@ class ProxmoxBridgeSidebarProvider implements vscode.WebviewViewProvider {
 					selectedProvider: savedProvider,
 					kmitlModels
 				});
+				pushActiveFile();
+			} else if (msg.type === 'moveRight') {
+				await vscode.commands.executeCommand('workbench.action.focusAuxiliaryBar');
+				vscode.window.showInformationMessage('ลากไอคอนหุ่นยนต์ Proxmox Bridge ไปวางในแถบฝั่งขวาที่เพิ่งเปิดได้เลยครับ (VS Code จะจำตำแหน่งฝั่งขวาให้ถาวร)');
 			} else if (msg.type === 'saveProvider' && typeof msg.provider === 'string') {
 				await this._context.globalState.update('lastProvider', msg.provider);
 			} else if (msg.type === 'attachSelection') {
@@ -381,6 +406,7 @@ class ProxmoxBridgeSidebarProvider implements vscode.WebviewViewProvider {
         <option value="consensus">Consensus</option>
       </optgroup>
     </select>
+    <button class="icon-btn" id="moveRightBtn" title="เปิดแถบฝั่งขวา (Secondary Side Bar)">⇥ ขวา</button>
     <button class="icon-btn" id="clearBtn" title="ล้างแชท">Clear</button>
   </div>
 
@@ -419,11 +445,34 @@ class ProxmoxBridgeSidebarProvider implements vscode.WebviewViewProvider {
     const slashBtn = document.getElementById('slashBtn');
     const slashMenu = document.getElementById('slashMenu');
     const attachedBar = document.getElementById('attachedBar');
+    const moveRightBtn = document.getElementById('moveRightBtn');
     const clearBtn = document.getElementById('clearBtn');
     let attachedFiles = [];
+    let activeFile = null;
+    let includeActiveFile = true;
+
+    moveRightBtn.addEventListener('click', () => {
+      vscode.postMessage({ type: 'moveRight' });
+    });
 
     function renderAttachedChips() {
       attachedBar.innerHTML = '';
+      if (activeFile) {
+        const chip = document.createElement('div');
+        chip.className = 'file-chip';
+        chip.style.opacity = includeActiveFile ? '1' : '0.45';
+        chip.style.cursor = 'pointer';
+        chip.title = (includeActiveFile ? 'กำลังส่งไฟล์ที่เปิดอยู่อัตโนมัติ (คลิกเพื่อปิด): ' : 'ปิดการส่งไฟล์อัตโนมัติ (คลิกเพื่อเปิด): ') + activeFile.name;
+        const shortName = activeFile.name.split('/').pop() || activeFile.name;
+        const label = document.createElement('span');
+        label.textContent = (includeActiveFile ? '👁️ ' : '🚫 ') + shortName;
+        chip.addEventListener('click', () => {
+          includeActiveFile = !includeActiveFile;
+          renderAttachedChips();
+        });
+        chip.appendChild(label);
+        attachedBar.appendChild(chip);
+      }
       attachedFiles.forEach((f, idx) => {
         const chip = document.createElement('div');
         chip.className = 'file-chip';
@@ -551,13 +600,17 @@ class ProxmoxBridgeSidebarProvider implements vscode.WebviewViewProvider {
         return;
       }
       const matchedCmd = SLASH_COMMANDS.find((c) => c.expand && (prompt === c.cmd || prompt.startsWith(c.cmd + ' ')));
-      const fileNamesLabel = attachedFiles.length > 0 ? '\\n📎 ' + attachedFiles.map((f) => f.name).join(', ') : '';
+      const filesToSend = [...attachedFiles];
+      if (includeActiveFile && activeFile && !filesToSend.some((f) => f.name === activeFile.name)) {
+        filesToSend.unshift(activeFile);
+      }
+      const fileNamesLabel = filesToSend.length > 0 ? '\\n📎 ' + filesToSend.map((f) => f.name).join(', ') : '';
       const displayPrompt = prompt + fileNamesLabel;
       if (matchedCmd && matchedCmd.expand) {
         prompt = matchedCmd.expand + prompt.slice(matchedCmd.cmd.length).trim();
       }
-      if (attachedFiles.length > 0) {
-        prompt = prompt + '\\n\\n' + attachedFiles.map((f) => f.content).join('\\n\\n');
+      if (filesToSend.length > 0) {
+        prompt = prompt + '\\n\\n' + filesToSend.map((f) => f.content).join('\\n\\n');
         attachedFiles = [];
         renderAttachedChips();
       }
@@ -604,6 +657,9 @@ class ProxmoxBridgeSidebarProvider implements vscode.WebviewViewProvider {
         if (msg.selectedProvider) {
           modelSelect.value = msg.selectedProvider;
         }
+      } else if (msg.type === 'activeFileChanged') {
+        activeFile = msg.file || null;
+        renderAttachedChips();
       } else if (msg.type === 'filesAttached' && Array.isArray(msg.files)) {
         msg.files.forEach((f) => {
           if (!attachedFiles.some((x) => x.name === f.name)) {
