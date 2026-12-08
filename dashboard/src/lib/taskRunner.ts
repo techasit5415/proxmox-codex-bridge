@@ -1250,7 +1250,7 @@ If you already have enough information, answer the user's request directly and t
 	const nowThai = new Date().toLocaleString('th-TH', { timeZone: 'Asia/Bangkok', dateStyle: 'full', timeStyle: 'short' });
 	const isThaiPrompt = /[\u0E00-\u0E7F]/.test(prompt);
 	const languageRule = isThaiPrompt
-		? `\n\n=== CURRENT DATE & STRICT LANGUAGE RULE ===\nCurrent Thailand Date/Time: ${nowThai}\nThe user asked in Thai. You MUST write your ENTIRE final response in natural, clear Thai (ภาษาไทย). Do NOT reply in English (except for code, file paths, or technical terms).`
+		? `\n\n=== CURRENT DATE & STRICT LANGUAGE RULE ===\nCurrent Thailand Date/Time: ${nowThai}\nThe user asked in Thai. You MUST write your ENTIRE final response in natural, clear Thai (ภาษาไทย). NEVER mix any Chinese characters (ห้ามมีอักษรจีนปนโดยเด็ดขาด) and do NOT reply in English (except for code, file paths, or technical terms).`
 		: `\n\n=== CURRENT DATE & LANGUAGE RULE ===\nCurrent Date/Time (Asia/Bangkok): ${nowThai}\nAlways respond in the same language as the user prompt.`;
 
 	const systemPrompt = taskType === 'general'

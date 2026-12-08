@@ -13,7 +13,7 @@ function getConfig(): BridgeConfig {
 		baseUrl: (cfg.get<string>('baseUrl') || 'http://192.168.5.159:3000').replace(/\/+$/, ''),
 		apiKey: (cfg.get<string>('apiKey') || '').trim(),
 		defaultWorkspace: (cfg.get<string>('defaultWorkspace') || 'auto-temp').trim(),
-		defaultProvider: (cfg.get<string>('defaultProvider') || 'deepseek').trim()
+		defaultProvider: (cfg.get<string>('defaultProvider') || 'kmitl:qwen2.5-coder:14b').trim()
 	};
 }
 
@@ -25,8 +25,13 @@ function buildHeaders(apiKey: string): Record<string, string> {
 	return headers;
 }
 
-async function pollTaskResult(baseUrl: string, apiKey: string, taskId: string, progress: vscode.Progress<{ message?: string }>): Promise<any> {
-	const maxPolls = 180; // up to 6 minutes
+async function pollTaskResult(
+	baseUrl: string,
+	apiKey: string,
+	taskId: string,
+	onStage?: (stage: string) => void
+): Promise<any> {
+	const maxPolls = 180;
 	for (let i = 0; i < maxPolls; i++) {
 		await new Promise((r) => setTimeout(r, 2000));
 		const res = await fetch(`${baseUrl}/api/task/${encodeURIComponent(taskId)}`, {
@@ -37,8 +42,8 @@ async function pollTaskResult(baseUrl: string, apiKey: string, taskId: string, p
 		const task = data?.task;
 		if (!task) continue;
 
-		if (task.stage) {
-			progress.report({ message: task.stage });
+		if (task.stage && onStage) {
+			onStage(task.stage);
 		}
 		if (task.status === 'completed') {
 			return task.result || task;
@@ -50,133 +55,562 @@ async function pollTaskResult(baseUrl: string, apiKey: string, taskId: string, p
 	throw new Error('Timed out waiting for Proxmox Bridge task to complete.');
 }
 
-async function openResultDocument(title: string, result: any) {
-	const logs = result?.consensus?.finalSolution?.logs || result?.logs || JSON.stringify(result, null, 2);
-	const diff = result?.consensus?.finalSolution?.diff || result?.diff || '';
-	const testEv = result?.testEvidence || result?.consensus?.testEvidence;
-
-	const mdParts: string[] = [
-		`# ${title}`,
-		`- **Workspace:** \`${result?.workspace || 'N/A'}\``,
-		`- **Provider:** \`${result?.provider || result?.mode || 'N/A'}\``,
-		testEv?.ran ? `- **Test Gate:** ${testEv.passed ? '✅ PASSED' : '❌ FAILED'} (\`${testEv.testCmd}\`)` : '',
-		'',
-		'## AI Response',
-		logs
-	];
-
-	if (diff && diff !== '(No files modified)') {
-		mdParts.push('', '## Git Diff', '```diff', diff, '```');
+async function submitAndAwaitTask(
+	prompt: string,
+	provider: string,
+	onStage?: (stage: string) => void
+): Promise<{ reply: string; diff: string; raw: any }> {
+	const cfg = getConfig();
+	if (onStage) onStage(`Submitting to ${provider}...`);
+	const submitRes = await fetch(`${cfg.baseUrl}/api/task`, {
+		method: 'POST',
+		headers: buildHeaders(cfg.apiKey),
+		body: JSON.stringify({
+			workspace: cfg.defaultWorkspace,
+			prompt,
+			provider
+		})
+	});
+	const submitData: any = await submitRes.json();
+	if (!submitRes.ok) {
+		throw new Error(submitData?.error || `HTTP ${submitRes.status}`);
 	}
 
-	const doc = await vscode.workspace.openTextDocument({
-		content: mdParts.filter((x) => x !== undefined).join('\n'),
-		language: 'markdown'
-	});
-	await vscode.window.showTextDocument(doc, vscode.ViewColumn.Beside);
+	const taskId = submitData.taskId || submitData.id;
+	const result = taskId
+		? await pollTaskResult(cfg.baseUrl, cfg.apiKey, taskId, onStage)
+		: submitData;
+
+	const rawLogs = result?.consensus?.finalSolution?.logs || result?.logs || JSON.stringify(result, null, 2);
+	const cleanReply = String(rawLogs).replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
+	const diff = result?.consensus?.finalSolution?.diff || result?.diff || '';
+	return { reply: cleanReply || rawLogs, diff, raw: result };
 }
 
-async function runBridgeTask(prompt: string, providerOverride?: string, statusBar?: vscode.StatusBarItem) {
-	const cfg = getConfig();
-	const provider = providerOverride || cfg.defaultProvider;
+class ProxmoxBridgeSidebarProvider implements vscode.WebviewViewProvider {
+	public static readonly viewType = 'proxmoxBridge.chatView';
+	private _view?: vscode.WebviewView;
+	private _history: Array<{ role: 'user' | 'assistant'; text: string }> = [];
 
-	if (statusBar) {
-		statusBar.text = `$(sync~spin) Proxmox Bridge: Running (${provider})...`;
-	}
+	constructor(private readonly _context: vscode.ExtensionContext) {}
 
-	try {
-		await vscode.window.withProgress(
-			{
-				location: vscode.ProgressLocation.Notification,
-				title: `Proxmox Bridge (${provider})`,
-				cancellable: false
-			},
-			async (progress) => {
-				progress.report({ message: 'Submitting task to Redis queue...' });
-				const submitRes = await fetch(`${cfg.baseUrl}/api/task`, {
-					method: 'POST',
-					headers: buildHeaders(cfg.apiKey),
-					body: JSON.stringify({
-						workspace: cfg.defaultWorkspace,
-						prompt,
-						provider
-					})
+	public resolveWebviewView(webviewView: vscode.WebviewView) {
+		this._view = webviewView;
+		webviewView.webview.options = { enableScripts: true };
+		webviewView.webview.html = this._getHtml();
+
+		webviewView.webview.onDidReceiveMessage(async (msg) => {
+			if (msg.type === 'init') {
+				const savedProvider =
+					this._context.globalState.get<string>('lastProvider') || getConfig().defaultProvider;
+				const kmitlModels = await this._fetchKmitlModels();
+				webviewView.webview.postMessage({
+					type: 'modelsLoaded',
+					selectedProvider: savedProvider,
+					kmitlModels
 				});
-				const submitData: any = await submitRes.json();
-				if (!submitRes.ok) {
-					throw new Error(submitData?.error || `HTTP ${submitRes.status}`);
+			} else if (msg.type === 'saveProvider' && typeof msg.provider === 'string') {
+				await this._context.globalState.update('lastProvider', msg.provider);
+			} else if (msg.type === 'attachSelection') {
+				const editor = vscode.window.activeTextEditor;
+				if (!editor || editor.selection.isEmpty) {
+					vscode.window.showWarningMessage('กรุณาไฮไลต์โค้ดใน Editor ก่อนครับ');
+					return;
 				}
+				const text = editor.document.getText(editor.selection);
+				const file = vscode.workspace.asRelativePath(editor.document.uri);
+				const lang = editor.document.languageId;
+				webviewView.webview.postMessage({
+					type: 'selectionAttached',
+					snippet: `\nFile: \`${file}\`\n\`\`\`${lang}\n${text}\n\`\`\``
+				});
+			} else if (msg.type === 'attachFiles') {
+				const uris = await vscode.workspace.findFiles(
+					'**/*',
+					'{**/node_modules/**,**/.git/**,**/dist/**,**/build/**,**/.svelte-kit/**,**/*.png,**/*.jpg,**/*.pdf,**/*.zip,**/*.lock}',
+					200
+				);
+				if (uris.length === 0) {
+					vscode.window.showWarningMessage('ไม่พบไฟล์ใน Workspace ปัจจุบัน');
+					return;
+				}
+				const items = uris
+					.map((u) => ({ label: vscode.workspace.asRelativePath(u), uri: u }))
+					.sort((a, b) => a.label.localeCompare(b.label));
 
-				const taskId = submitData.taskId || submitData.id;
-				if (!taskId) {
-					await openResultDocument(`Proxmox Bridge (${provider})`, submitData);
+				const picked = await vscode.window.showQuickPick(items, {
+					canPickMany: true,
+					placeHolder: 'เลือกไฟล์ที่ต้องการให้ AI อ่าน (เลือกได้หลายไฟล์)'
+				});
+				if (!picked || picked.length === 0) return;
+
+				const blocks: string[] = [];
+				for (const item of picked) {
+					try {
+						const doc = await vscode.workspace.openTextDocument(item.uri);
+						const content = doc.getText().slice(0, 12000);
+						blocks.push(`File: \`${item.label}\`\n\`\`\`${doc.languageId}\n${content}\n\`\`\``);
+					} catch {}
+				}
+				if (blocks.length > 0) {
+					webviewView.webview.postMessage({
+						type: 'selectionAttached',
+						snippet: '\n' + blocks.join('\n\n')
+					});
+				}
+			} else if (msg.type === 'clearChat') {
+				this._history = [];
+			} else if (msg.type === 'sendPrompt') {
+				const userText = String(msg.prompt || '').trim();
+				const provider = String(msg.provider || getConfig().defaultProvider);
+				if (!userText) return;
+
+				await this._context.globalState.update('lastProvider', provider);
+				const lastTurn = this._history.slice(-2);
+				const contextualPrompt =
+					lastTurn.length > 0
+						? `[Previous Turn]\n${lastTurn.map((m) => `${m.role === 'user' ? 'User' : 'Assistant'}: ${m.text.slice(0, 1500)}`).join('\n')}\n\n[Follow-up Request]\n${userText}`
+						: userText;
+
+				this._history.push({ role: 'user', text: userText });
+
+				try {
+					const { reply, diff } = await submitAndAwaitTask(contextualPrompt, provider, (stage) => {
+						webviewView.webview.postMessage({ type: 'stage', stage });
+					});
+					const fullText = diff && diff !== '(No files modified)' ? `${reply}\n\n--- Git Diff ---\n${diff}` : reply;
+					this._history.push({ role: 'assistant', text: fullText });
+					webviewView.webview.postMessage({ type: 'reply', text: fullText, provider });
+				} catch (err: any) {
+					webviewView.webview.postMessage({
+						type: 'error',
+						text: err?.message || String(err)
+					});
+				}
+			} else if (msg.type === 'previewDiff' || msg.type === 'applyCode') {
+				const rawText = String(msg.text || '');
+				const parsed = extractProposedEdit(rawText);
+				if (!parsed) {
+					vscode.window.showWarningMessage('ไม่พบ code block สำหรับนำไปแก้ไฟล์ในข้อความนี้');
+					return;
+				}
+				const wsFolder = vscode.workspace.workspaceFolders?.[0];
+				let targetUri: vscode.Uri | undefined;
+				if (parsed.filePath && wsFolder) {
+					targetUri = vscode.Uri.joinPath(wsFolder.uri, parsed.filePath.replace(/^\/+/, ''));
+				} else if (vscode.window.activeTextEditor) {
+					targetUri = vscode.window.activeTextEditor.document.uri;
+				}
+				if (!targetUri) {
+					vscode.window.showWarningMessage('กรุณาเปิดไฟล์หรือ Workspace ที่ต้องการแก้ก่อนครับ');
 					return;
 				}
 
-				progress.report({ message: `Queued (${taskId})...` });
-				const result = await pollTaskResult(cfg.baseUrl, cfg.apiKey, taskId, progress);
-				await openResultDocument(`Proxmox Bridge (${provider})`, result);
+				let proposedContent = parsed.content;
+				if (parsed.isPatch) {
+					try {
+						const existingBytes = await vscode.workspace.fs.readFile(targetUri);
+						let existingText = Buffer.from(existingBytes).toString('utf8');
+						for (const hunk of parsed.hunks || []) {
+							if (existingText.includes(hunk.search)) {
+								existingText = existingText.replace(hunk.search, hunk.replace);
+							}
+						}
+						proposedContent = existingText;
+					} catch {
+						vscode.window.showErrorMessage('ไม่สามารถอ่านไฟล์เดิมเพื่อทำ patch ได้');
+						return;
+					}
+				}
+
+				if (msg.type === 'previewDiff') {
+					const proposedDoc = await vscode.workspace.openTextDocument({
+						content: proposedContent,
+						language: vscode.window.activeTextEditor?.document.languageId
+					});
+					const label = vscode.workspace.asRelativePath(targetUri);
+					await vscode.commands.executeCommand(
+						'vscode.diff',
+						targetUri,
+						proposedDoc.uri,
+						`Proxmox Bridge Diff: ${label}`
+					);
+				} else {
+					const label = vscode.workspace.asRelativePath(targetUri);
+					const confirm = await vscode.window.showInformationMessage(
+						`นำโค้ดจาก AI ไปเขียนลงไฟล์ "${label}" เลยไหม?`,
+						{ modal: true },
+						'Apply'
+					);
+					if (confirm !== 'Apply') return;
+					await vscode.workspace.fs.writeFile(targetUri, Buffer.from(proposedContent, 'utf8'));
+					const doc = await vscode.workspace.openTextDocument(targetUri);
+					await vscode.window.showTextDocument(doc);
+					vscode.window.showInformationMessage(`อัปเดตไฟล์ ${label} เรียบร้อยแล้ว!`);
+				}
 			}
-		);
-	} catch (err: any) {
-		vscode.window.showErrorMessage(`Proxmox Bridge Error: ${err?.message || err}`);
-	} finally {
-		if (statusBar) {
-			statusBar.text = '$(plug) Proxmox Bridge';
+		});
+	}
+
+	private async _fetchKmitlModels(): Promise<Array<{ id: string; size_mb?: number }>> {
+		try {
+			const cfg = getConfig();
+			const res = await fetch(`${cfg.baseUrl}/api/models/kmitl`, {
+				headers: buildHeaders(cfg.apiKey)
+			});
+			if (!res.ok) return [];
+			const data: any = await res.json();
+			return Array.isArray(data?.models) ? data.models : [];
+		} catch {
+			return [];
 		}
+	}
+
+	private _getHtml(): string {
+		return `<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 10px;
+    font-family: var(--vscode-font-family);
+    font-size: 12px;
+    color: var(--vscode-foreground);
+    background: var(--vscode-sideBar-background);
+    display: flex; flex-direction: column; height: 100vh; gap: 8px;
+  }
+  .top-bar { display: flex; gap: 6px; align-items: center; }
+  select {
+    flex: 1; min-width: 0;
+    background: var(--vscode-dropdown-background);
+    color: var(--vscode-dropdown-foreground);
+    border: 1px solid var(--vscode-dropdown-border);
+    border-radius: 5px; padding: 4px 6px; font-size: 11px;
+  }
+  .icon-btn {
+    background: var(--vscode-button-secondaryBackground);
+    color: var(--vscode-button-secondaryForeground);
+    border: none; border-radius: 5px; padding: 4px 8px;
+    cursor: pointer; font-size: 11px;
+  }
+  .icon-btn:hover { opacity: 0.9; }
+  #messages {
+    flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 8px;
+    padding-right: 2px;
+  }
+  .msg {
+    padding: 8px 10px; border-radius: 8px; white-space: pre-wrap; word-break: break-word;
+    line-height: 1.45; font-size: 12px;
+  }
+  .msg.user {
+    background: var(--vscode-button-background);
+    color: var(--vscode-button-foreground);
+    align-self: flex-end; max-width: 92%;
+  }
+  .msg.ai {
+    background: var(--vscode-editor-background);
+    border: 1px solid var(--vscode-panel-border);
+    align-self: stretch;
+  }
+  .msg.err {
+    background: rgba(239, 68, 68, 0.15);
+    border: 1px solid rgba(239, 68, 68, 0.4);
+    color: #fca5a5;
+  }
+  .meta { font-size: 10px; opacity: 0.65; margin-bottom: 4px; }
+  #status { font-size: 11px; color: var(--vscode-descriptionForeground); min-height: 16px; }
+  .composer { display: flex; flex-direction: column; gap: 6px; position: relative; }
+  #slashMenu {
+    display: none; position: absolute; bottom: 100%; left: 0; right: 0;
+    margin-bottom: 4px;
+    background: var(--vscode-menu-background, var(--vscode-editor-background));
+    border: 1px solid var(--vscode-panel-border);
+    border-radius: 6px; overflow: hidden; z-index: 20;
+    box-shadow: 0 4px 14px rgba(0,0,0,0.35);
+  }
+  .slash-item {
+    padding: 6px 9px; cursor: pointer; display: flex; justify-content: space-between; gap: 8px;
+    font-size: 11px; border-bottom: 1px solid var(--vscode-panel-border);
+  }
+  .slash-item:last-child { border-bottom: none; }
+  .slash-item:hover { background: var(--vscode-list-hoverBackground); }
+  .slash-cmd { font-weight: 600; color: var(--vscode-textLink-foreground); font-family: monospace; }
+  .slash-desc { opacity: 0.75; }
+  textarea {
+    width: 100%; min-height: 62px; resize: vertical;
+    background: var(--vscode-input-background);
+    color: var(--vscode-input-foreground);
+    border: 1px solid var(--vscode-input-border);
+    border-radius: 6px; padding: 7px 8px; font-family: inherit; font-size: 12px;
+  }
+  .actions { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+  .send-btn {
+    background: var(--vscode-button-background);
+    color: var(--vscode-button-foreground);
+    border: none; border-radius: 5px; padding: 5px 12px;
+    cursor: pointer; font-weight: 600; font-size: 11px;
+  }
+  .send-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+</style>
+</head>
+<body>
+  <div class="top-bar">
+    <select id="modelSelect" title="เลือกโมเดล AI">
+      <optgroup label="Core Modes">
+        <option value="codex">Codex</option>
+        <option value="deepseek">DeepSeek R1</option>
+        <option value="both">Dual Compare</option>
+        <option value="consensus">Consensus</option>
+      </optgroup>
+    </select>
+    <button class="icon-btn" id="clearBtn" title="ล้างแชท">Clear</button>
+  </div>
+
+  <div id="messages">
+    <div class="msg ai">
+      <div class="meta">Proxmox Codex Bridge</div>
+      พร้อมใช้งานแล้วครับ! เลือกโมเดลด้านบน แล้วพิมพ์คำสั่งหรือกด "+ โค้ดที่เลือก" เพื่อส่งโค้ดจาก Editor ได้เลย
+    </div>
+  </div>
+
+  <div id="status"></div>
+
+  <div class="composer">
+    <div id="slashMenu"></div>
+    <textarea id="promptInput" placeholder="พิมพ์คำสั่ง หรือพิมพ์ / เพื่อเลือก Tool... (Ctrl+Enter ส่ง)"></textarea>
+    <div class="actions">
+      <div style="display:flex; gap:5px;">
+        <button class="icon-btn" id="slashBtn" title="ดูคำสั่ง / Tools">/</button>
+        <button class="icon-btn" id="attachFileBtn" title="เลือกไฟล์ใน Workspace ให้ AI อ่าน">+ แนบไฟล์</button>
+        <button class="icon-btn" id="attachBtn" title="แนบโค้ดที่ไฮไลต์">+ โค้ดที่เลือก</button>
+      </div>
+      <button class="send-btn" id="sendBtn">Send ⌘↵</button>
+    </div>
+  </div>
+
+  <script>
+    const vscode = acquireVsCodeApi();
+    const modelSelect = document.getElementById('modelSelect');
+    const messagesEl = document.getElementById('messages');
+    const statusEl = document.getElementById('status');
+    const promptInput = document.getElementById('promptInput');
+    const sendBtn = document.getElementById('sendBtn');
+    const attachBtn = document.getElementById('attachBtn');
+    const attachFileBtn = document.getElementById('attachFileBtn');
+    const slashBtn = document.getElementById('slashBtn');
+    const slashMenu = document.getElementById('slashMenu');
+    const clearBtn = document.getElementById('clearBtn');
+
+    const SLASH_COMMANDS = [
+      { cmd: '/fix', desc: 'ตรวจหาและแก้บั๊กในโค้ด', expand: 'ช่วยตรวจหาบั๊กและแก้ไขโค้ดนี้ให้ถูกต้องพร้อมอธิบายสาเหตุ: ' },
+      { cmd: '/explain', desc: 'อธิบายโค้ดทีละส่วน (ภาษาไทย)', expand: 'ช่วยอธิบายการทำงานของโค้ดนี้ทีละส่วนเป็นภาษาไทยแบบเข้าใจง่าย: ' },
+      { cmd: '/refactor', desc: 'ปรับโค้ดให้สะอาดและเร็วขึ้น', expand: 'ช่วย refactor โค้ดนี้ให้อ่านง่าย ปลอดภัย และมีประสิทธิภาพมากขึ้น: ' },
+      { cmd: '/test', desc: 'เขียน Unit Test ให้โค้ด', expand: 'ช่วยเขียน Unit Test ที่ครอบคลุม edge cases สำหรับโค้ดนี้: ' },
+      { cmd: '/search', desc: 'ค้นหาข้อมูลล่าสุดจากอินเทอร์เน็ต', expand: 'ค้นหาข้อมูลล่าสุดจากอินเทอร์เน็ตด้วย [TOOL:WEB_SEARCH] เกี่ยวกับ: ' },
+      { cmd: '/file', desc: 'เปิดหน้าต่างเลือกไฟล์มาแนบ', action: 'attachFiles' },
+      { cmd: '/clear', desc: 'ล้างประวัติแชท', action: 'clearChat' }
+    ];
+
+    function renderSlashMenu(filterText) {
+      const q = (filterText || '').toLowerCase();
+      const items = SLASH_COMMANDS.filter((c) => c.cmd.startsWith(q) || c.desc.toLowerCase().includes(q.slice(1)));
+      if (items.length === 0) {
+        slashMenu.style.display = 'none';
+        return;
+      }
+      slashMenu.innerHTML = '';
+      items.forEach((item) => {
+        const el = document.createElement('div');
+        el.className = 'slash-item';
+        el.innerHTML = '<span class="slash-cmd">' + item.cmd + '</span><span class="slash-desc">' + item.desc + '</span>';
+        el.addEventListener('click', () => {
+          slashMenu.style.display = 'none';
+          if (item.action === 'attachFiles') {
+            promptInput.value = '';
+            vscode.postMessage({ type: 'attachFiles' });
+          } else if (item.action === 'clearChat') {
+            promptInput.value = '';
+            messagesEl.innerHTML = '';
+            statusEl.textContent = '';
+            vscode.postMessage({ type: 'clearChat' });
+          } else {
+            promptInput.value = item.cmd + ' ';
+            promptInput.focus();
+          }
+        });
+        slashMenu.appendChild(el);
+      });
+      slashMenu.style.display = 'block';
+    }
+
+    promptInput.addEventListener('input', () => {
+      const v = promptInput.value;
+      if (v.startsWith('/') && !v.includes(' ') && !v.includes('\\n')) {
+        renderSlashMenu(v);
+      } else {
+        slashMenu.style.display = 'none';
+      }
+    });
+
+    slashBtn.addEventListener('click', () => {
+      if (slashMenu.style.display === 'block') {
+        slashMenu.style.display = 'none';
+      } else {
+        renderSlashMenu('/');
+      }
+    });
+
+    function addMsg(cls, text, meta) {
+      const div = document.createElement('div');
+      div.className = 'msg ' + cls;
+      if (meta) {
+        const m = document.createElement('div');
+        m.className = 'meta';
+        m.textContent = meta;
+        div.appendChild(m);
+      }
+      const body = document.createElement('div');
+      body.textContent = text;
+      div.appendChild(body);
+      if (cls === 'ai' && (text.includes('\`\`\`') || text.includes('<<<SEARCH'))) {
+        const bar = document.createElement('div');
+        bar.style.cssText = 'display:flex; gap:6px; margin-top:8px; padding-top:6px; border-top:1px solid var(--vscode-panel-border);';
+        const diffBtn = document.createElement('button');
+        diffBtn.className = 'icon-btn';
+        diffBtn.textContent = 'Preview Diff';
+        diffBtn.addEventListener('click', () => vscode.postMessage({ type: 'previewDiff', text }));
+        const applyBtn = document.createElement('button');
+        applyBtn.className = 'send-btn';
+        applyBtn.textContent = 'Apply to File';
+        applyBtn.addEventListener('click', () => vscode.postMessage({ type: 'applyCode', text }));
+        bar.appendChild(diffBtn);
+        bar.appendChild(applyBtn);
+        div.appendChild(bar);
+      }
+      messagesEl.appendChild(div);
+      messagesEl.scrollTop = messagesEl.scrollHeight;
+    }
+
+    function send() {
+      let prompt = promptInput.value.trim();
+      if (!prompt || sendBtn.disabled) return;
+      slashMenu.style.display = 'none';
+      if (prompt === '/clear') {
+        promptInput.value = '';
+        messagesEl.innerHTML = '';
+        statusEl.textContent = '';
+        vscode.postMessage({ type: 'clearChat' });
+        return;
+      }
+      if (prompt === '/file') {
+        promptInput.value = '';
+        vscode.postMessage({ type: 'attachFiles' });
+        return;
+      }
+      const matchedCmd = SLASH_COMMANDS.find((c) => c.expand && (prompt === c.cmd || prompt.startsWith(c.cmd + ' ')));
+      const displayPrompt = prompt;
+      if (matchedCmd && matchedCmd.expand) {
+        prompt = matchedCmd.expand + prompt.slice(matchedCmd.cmd.length).trim();
+      }
+      addMsg('user', displayPrompt);
+      promptInput.value = '';
+      sendBtn.disabled = true;
+      statusEl.textContent = 'กำลังส่งคำสั่งไป Proxmox Bridge...';
+      vscode.postMessage({ type: 'sendPrompt', prompt, provider: modelSelect.value });
+    }
+
+    sendBtn.addEventListener('click', send);
+    promptInput.addEventListener('keydown', (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') send();
+    });
+    modelSelect.addEventListener('change', () => {
+      vscode.postMessage({ type: 'saveProvider', provider: modelSelect.value });
+    });
+    attachBtn.addEventListener('click', () => {
+      vscode.postMessage({ type: 'attachSelection' });
+    });
+    attachFileBtn.addEventListener('click', () => {
+      vscode.postMessage({ type: 'attachFiles' });
+    });
+    clearBtn.addEventListener('click', () => {
+      messagesEl.innerHTML = '';
+      statusEl.textContent = '';
+      vscode.postMessage({ type: 'clearChat' });
+    });
+
+    window.addEventListener('message', (event) => {
+      const msg = event.data;
+      if (msg.type === 'modelsLoaded') {
+        if (Array.isArray(msg.kmitlModels) && msg.kmitlModels.length > 0) {
+          const grp = document.createElement('optgroup');
+          grp.label = 'KMITL AI GPU (Live)';
+          msg.kmitlModels.forEach((km) => {
+            const opt = document.createElement('option');
+            opt.value = 'kmitl:' + km.id;
+            opt.textContent = km.id + (km.size_mb ? ' (' + (km.size_mb / 1024).toFixed(1) + 'GB)' : '');
+            grp.appendChild(opt);
+          });
+          modelSelect.appendChild(grp);
+        }
+        if (msg.selectedProvider) {
+          modelSelect.value = msg.selectedProvider;
+        }
+      } else if (msg.type === 'selectionAttached') {
+        promptInput.value = (promptInput.value ? promptInput.value + '\\n' : '') + msg.snippet;
+        promptInput.focus();
+      } else if (msg.type === 'stage') {
+        statusEl.textContent = '⏳ ' + msg.stage;
+      } else if (msg.type === 'reply') {
+        sendBtn.disabled = false;
+        statusEl.textContent = '';
+        addMsg('ai', msg.text, msg.provider);
+      } else if (msg.type === 'error') {
+        sendBtn.disabled = false;
+        statusEl.textContent = '';
+        addMsg('err', 'Error: ' + msg.text);
+      }
+    });
+
+    vscode.postMessage({ type: 'init' });
+  </script>
+</body>
+</html>`;
 	}
 }
 
 export function activate(context: vscode.ExtensionContext) {
+	const sidebarProvider = new ProxmoxBridgeSidebarProvider(context);
+	context.subscriptions.push(
+		vscode.window.registerWebviewViewProvider(ProxmoxBridgeSidebarProvider.viewType, sidebarProvider, {
+			webviewOptions: { retainContextWhenHidden: true }
+		})
+	);
+
 	const statusBar = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 100);
 	statusBar.text = '$(plug) Proxmox Bridge';
-	statusBar.tooltip = 'Click to check Proxmox Codex Bridge status';
-	statusBar.command = 'proxmoxBridge.checkStatus';
+	statusBar.tooltip = 'Click to open Proxmox Codex Bridge Sidebar Chat';
+	statusBar.command = 'proxmoxBridge.openSidebar';
 	statusBar.show();
 	context.subscriptions.push(statusBar);
 
+	const openSidebarCmd = vscode.commands.registerCommand('proxmoxBridge.openSidebar', async () => {
+		await vscode.commands.executeCommand('workbench.view.extension.proxmox-bridge-sidebar');
+	});
+
 	const sendSelectionCmd = vscode.commands.registerCommand('proxmoxBridge.sendSelection', async () => {
 		const editor = vscode.window.activeTextEditor;
-		if (!editor) {
-			vscode.window.showWarningMessage('No active editor found.');
-			return;
-		}
-		const selectedText = editor.document.getText(editor.selection).trim();
-		if (!selectedText) {
+		if (!editor || editor.selection.isEmpty) {
 			vscode.window.showWarningMessage('Please select some code first.');
 			return;
 		}
-
-		const instruction = await vscode.window.showInputBox({
-			prompt: 'What should Proxmox Bridge AI do with the selected code?',
-			placeHolder: 'e.g. Refactor for performance, fix bug, add unit tests...'
-		});
-		if (!instruction) return;
-
-		const pickedProvider = await vscode.window.showQuickPick(
-			[
-				{ label: 'deepseek', description: 'Local DeepSeek R1 (14b GPU + Self-Repair)' },
-				{ label: 'codex', description: 'OpenAI Codex CLI (gpt-6.1-sol)' },
-				{ label: 'both', description: 'Dual Compare (Codex + DeepSeek)' },
-				{ label: 'consensus', description: 'Multi-Agent Consensus' }
-			],
-			{ placeHolder: 'Choose AI Engine' }
-		);
-		if (!pickedProvider) return;
-
-		const fileName = vscode.workspace.asRelativePath(editor.document.uri);
-		const lang = editor.document.languageId;
-		const fullPrompt = `${instruction}\n\nFile: \`${fileName}\`\n\`\`\`${lang}\n${selectedText}\n\`\`\``;
-		await runBridgeTask(fullPrompt, pickedProvider.label, statusBar);
+		await vscode.commands.executeCommand('workbench.view.extension.proxmox-bridge-sidebar');
 	});
 
 	const askWorkspaceCmd = vscode.commands.registerCommand('proxmoxBridge.askWorkspace', async () => {
-		const instruction = await vscode.window.showInputBox({
-			prompt: 'Enter your task or coding prompt for Proxmox Bridge',
-			placeHolder: 'e.g. Add rate limiting middleware to /api/task'
-		});
-		if (!instruction) return;
-		await runBridgeTask(instruction, undefined, statusBar);
+		await vscode.commands.executeCommand('workbench.view.extension.proxmox-bridge-sidebar');
 	});
 
 	const checkStatusCmd = vscode.commands.registerCommand('proxmoxBridge.checkStatus', async () => {
@@ -195,7 +629,39 @@ export function activate(context: vscode.ExtensionContext) {
 		}
 	});
 
-	context.subscriptions.push(sendSelectionCmd, askWorkspaceCmd, checkStatusCmd);
+	context.subscriptions.push(openSidebarCmd, sendSelectionCmd, askWorkspaceCmd, checkStatusCmd);
 }
 
 export function deactivate() {}
+
+function extractProposedEdit(text: string): {
+	filePath?: string;
+	content: string;
+	isPatch: boolean;
+	hunks?: Array<{ search: string; replace: string }>;
+} | null {
+	const patchMatch = /patch:([^\n\r]+)[\r\n]+(?:```[a-zA-Z0-9_\-]*[\r\n]+)?([\s\S]*?>>>REPLACE)/.exec(text);
+	if (patchMatch) {
+		const hunks: Array<{ search: string; replace: string }> = [];
+		const hunkRegex = /<<<SEARCH[\r\n]+([\s\S]*?)[\r\n]+===[\r\n]+([\s\S]*?)[\r\n]+>>>REPLACE/g;
+		let hm;
+		while ((hm = hunkRegex.exec(patchMatch[2])) !== null) {
+			hunks.push({ search: hm[1], replace: hm[2] });
+		}
+		if (hunks.length > 0) {
+			return { filePath: patchMatch[1].trim(), content: '', isPatch: true, hunks };
+		}
+	}
+
+	const fileMatch = /file:([^\n\r]+)[\r\n]+```[a-zA-Z0-9_\-]*[\r\n]+([\s\S]*?)```/.exec(text);
+	if (fileMatch) {
+		return { filePath: fileMatch[1].trim(), content: fileMatch[2], isPatch: false };
+	}
+
+	const codeMatch = /```[a-zA-Z0-9_\-]*[\r\n]+([\s\S]*?)```/.exec(text);
+	if (codeMatch) {
+		return { content: codeMatch[1], isPatch: false };
+	}
+
+	return null;
+}

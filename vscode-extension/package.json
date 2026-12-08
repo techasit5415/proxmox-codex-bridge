@@ -1,8 +1,8 @@
 {
   "name": "proxmox-codex-bridge",
   "displayName": "Proxmox Codex Bridge",
-  "description": "Connect VS Code directly to Proxmox Codex Bridge (DeepSeek R1 Local AI, OpenAI Codex, Dual & Consensus Modes)",
-  "version": "1.0.0",
+  "description": "Sidebar AI Chat & Multi-Agent Bridge for VS Code (KMITL GPU Models, OpenAI Codex, Dual & Consensus)",
+  "version": "1.4.0",
   "publisher": "techasit5415",
   "engines": {
     "vscode": "^1.85.0"
@@ -16,7 +16,29 @@
   ],
   "main": "./out/extension.js",
   "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "proxmox-bridge-sidebar",
+          "title": "Proxmox Bridge",
+          "icon": "$(hubot)"
+        }
+      ]
+    },
+    "views": {
+      "proxmox-bridge-sidebar": [
+        {
+          "type": "webview",
+          "id": "proxmoxBridge.chatView",
+          "name": "Proxmox AI Chat"
+        }
+      ]
+    },
     "commands": [
+      {
+        "command": "proxmoxBridge.openSidebar",
+        "title": "Proxmox Bridge: Open Sidebar Chat"
+      },
       {
         "command": "proxmoxBridge.sendSelection",
         "title": "Proxmox Bridge: Send Selection to AI"
@@ -59,9 +81,8 @@
         },
         "proxmoxBridge.defaultProvider": {
           "type": "string",
-          "enum": ["deepseek", "codex", "both", "consensus"],
-          "default": "deepseek",
-          "description": "Default AI engine mode"
+          "default": "kmitl:qwen2.5-coder:14b",
+          "description": "Default AI engine or KMITL model (e.g. kmitl:qwen2.5-coder:14b, deepseek, codex, consensus)"
         }
       }
     }
