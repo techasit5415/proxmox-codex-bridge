@@ -1250,7 +1250,7 @@ If you already have enough information, answer the user's request directly and t
 	const nowThai = new Date().toLocaleString('th-TH', { timeZone: 'Asia/Bangkok', dateStyle: 'full', timeStyle: 'short' });
 	const isThaiPrompt = /[\u0E00-\u0E7F]/.test(prompt);
 	const languageRule = isThaiPrompt
-		? `\n\n=== CURRENT DATE & STRICT LANGUAGE RULE ===\nCurrent Thailand Date/Time: ${nowThai}\nThe user asked in Thai. You MUST write your ENTIRE final response in natural, clear Thai (ภาษาไทย). NEVER mix any Chinese characters (ห้ามมีอักษรจีนปนโดยเด็ดขาด) and do NOT reply in English (except for code, file paths, or technical terms).`
+		? `\n\n=== CURRENT DATE & STRICT LANGUAGE RULE ===\nCurrent Thailand Date/Time: ${nowThai}\nThe user asked in Thai. Write your explanation in natural Thai (ภาษาไทย), and keep English technical terms as-is (e.g. concurrent, environment, mutex, cache, async, interface, variable, config). NEVER output any Chinese characters (ห้ามมีอักษรจีนปนโดยเด็ดขาด).`
 		: `\n\n=== CURRENT DATE & LANGUAGE RULE ===\nCurrent Date/Time (Asia/Bangkok): ${nowThai}\nAlways respond in the same language as the user prompt.`;
 
 	const systemPrompt = taskType === 'general'
@@ -1392,6 +1392,34 @@ ${toolInstructions}${languageRule}`
 			await runAgentLoop(3);
 			editRes = applyLocalCodeEdits(runDir, finalReply);
 			for (const f of editRes.modifiedFiles) allModifiedFiles.add(f);
+		}
+	}
+
+	// Clean up occasional CJK tech-word leakage from Qwen models when answering in Thai
+	if (isThaiPrompt && /[\u4E00-\u9FFF]/.test(finalReply)) {
+		const cjkToTech: Array<[RegExp, string]> = [
+			[/环境变量/g, 'environment variable'],
+			[/并发/g, 'concurrent'],
+			[/环境/g, 'environment'],
+			[/变量/g, 'variable'],
+			[/缓存/g, 'cache'],
+			[/线程/g, 'thread'],
+			[/异步/g, 'async'],
+			[/同步/g, 'sync'],
+			[/接口/g, 'interface'],
+			[/配置/g, 'config'],
+			[/错误/g, 'error'],
+			[/函数/g, 'function'],
+			[/方法/g, 'method'],
+			[/数据/g, 'data'],
+			[/文件/g, 'file'],
+			[/代码/g, 'code'],
+			[/性能/g, 'performance'],
+			[/内存/g, 'memory'],
+			[/安全/g, 'security']
+		];
+		for (const [re, rep] of cjkToTech) {
+			finalReply = finalReply.replace(re, ` ${rep} `);
 		}
 	}
 
