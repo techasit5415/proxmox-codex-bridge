@@ -640,13 +640,42 @@ export async function searchWebDuckDuckGo(query: string, maxResults = 6): Promis
 				results.push(`${results.length + 1}. **${title}**\n   URL: ${href}\n   Snippet: ${snippet}`);
 			}
 		}
-		if (results.length === 0) {
-			return `No web search results found for "${query}".`;
+		if (results.length > 0) {
+			return `Web Search Results for "${query}":\n\n` + results.join('\n\n');
 		}
-		return `Web Search Results for "${query}":\n\n` + results.join('\n\n');
-	} catch (e: any) {
-		return `[Web Search Error: ${e.message}]`;
-	}
+	} catch {}
+
+	// Fallback: Google News RSS (public RSS feed — reliable for Thai & English latest news/queries)
+	try {
+		const isThai = /[\u0E00-\u0E7F]/.test(query);
+		const rssUrl = isThai
+			? `https://news.google.com/rss/search?q=${encodeURIComponent(query.trim())}&hl=th&gl=TH&ceid=TH:th`
+			: `https://news.google.com/rss/search?q=${encodeURIComponent(query.trim())}&hl=en-US&gl=US&ceid=US:en`;
+		const rssRes = await fetch(rssUrl, {
+			headers: { 'User-Agent': 'Mozilla/5.0 (compatible; ProxmoxBridge/1.0)' },
+			signal: AbortSignal.timeout(10000)
+		});
+		if (rssRes.ok) {
+			const xml = await rssRes.text();
+			const items: string[] = [];
+			const itemRegex = /<item>([\s\S]*?)<\/item>/gi;
+			let im;
+			while ((im = itemRegex.exec(xml)) !== null && items.length < maxResults) {
+				const block = im[1];
+				const title = (block.match(/<title>([\s\S]*?)<\/title>/i)?.[1] || '').replace(/<!\[CDATA\[|\]\]>/g, '').trim();
+				const link = (block.match(/<link>([\s\S]*?)<\/link>/i)?.[1] || '').trim();
+				const pubDate = (block.match(/<pubDate>([\s\S]*?)<\/pubDate>/i)?.[1] || '').trim();
+				if (title) {
+					items.push(`${items.length + 1}. **${title}**${pubDate ? ` (${pubDate})` : ''}\n   URL: ${link}`);
+				}
+			}
+			if (items.length > 0) {
+				return `Web Search Results (Google News RSS) for "${query}":\n\n` + items.join('\n\n');
+			}
+		}
+	} catch {}
+
+	return `No web search results found for "${query}".`;
 }
 
 /**
