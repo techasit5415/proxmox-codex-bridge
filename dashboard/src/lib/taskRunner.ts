@@ -847,7 +847,8 @@ export async function callKmitlDeepSeekStream(
 	completionTokens: number;
 	cachedTokens: number;
 }> {
-	const targetModel = modelOverride?.trim() || DEEPSEEK_MODEL;
+	const configuredDefault = getModels().find((m) => m.id === 'deepseek')?.modelId?.trim();
+	const targetModel = modelOverride?.trim() || configuredDefault || DEEPSEEK_MODEL;
 	const res = await fetch(KMITL_API_URL, {
 		method: 'POST',
 		headers: {

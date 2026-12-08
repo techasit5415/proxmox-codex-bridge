@@ -87,6 +87,42 @@
 	let isTesting = $state<boolean>(false);
 	let testResult = $state<{ success: boolean; message: string } | null>(null);
 	let isSaving = $state<boolean>(false);
+	let kmitlModels = $state<Array<{ id: string; size_mb?: number }>>([]);
+	let savingKmitlModel = $state<boolean>(false);
+
+	$effect(() => {
+		if (isOpen) {
+			fetch('/api/models/kmitl')
+				.then((r) => r.json())
+				.then((data) => {
+					if (Array.isArray(data?.models)) kmitlModels = data.models;
+				})
+				.catch(() => {});
+		}
+	});
+
+	async function updateKmitlChallenger(m: AIModelConfig, newModelId: string) {
+		if (!newModelId) return;
+		savingKmitlModel = true;
+		try {
+			await fetch('/api/models', {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({
+					action: 'save',
+					model: {
+						...m,
+						modelId: newModelId,
+						name: `KMITL GPU (${newModelId})`,
+						badge: newModelId
+					}
+				})
+			});
+			onModelsUpdated();
+		} finally {
+			savingKmitlModel = false;
+		}
+	}
 
 	function applyPreset(label: string) {
 		selectedPreset = label;
@@ -274,6 +310,23 @@
 									<div class="text-[11px] text-zinc-500 font-mono truncate">
 										Type: {m.type} {m.modelId ? `(${m.modelId})` : ''} {m.apiKey ? `• Key: ${m.apiKey}` : ''}
 									</div>
+									{#if m.id === 'deepseek' && kmitlModels.length > 0}
+										<div class="flex items-center gap-2 mt-1.5">
+											<span class="text-[10px] text-violet-300 font-sans">เลือกตัวประชัน (Dual/Consensus):</span>
+											<select
+												value={m.modelId || 'deepseek-r1:14b'}
+												disabled={savingKmitlModel}
+												onchange={(e) => updateKmitlChallenger(m, (e.currentTarget as HTMLSelectElement).value)}
+												class="bg-zinc-950 border border-violet-700/60 rounded px-2 py-0.5 text-[11px] font-mono text-violet-200 focus:outline-none cursor-pointer"
+											>
+												{#each kmitlModels as km}
+													<option value={km.id}>
+														{km.id}{km.size_mb ? ` (${(km.size_mb / 1024).toFixed(1)}GB)` : ''}
+													</option>
+												{/each}
+											</select>
+										</div>
+									{/if}
 								</div>
 							</div>
 
