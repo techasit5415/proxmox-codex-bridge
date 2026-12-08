@@ -118,18 +118,10 @@ class ProxmoxBridgeSidebarProvider implements vscode.WebviewViewProvider {
 		webviewView.webview.html = this._getHtml();
 
 		const pushActiveFile = () => {
-			const editor =
-				(vscode.window.activeTextEditor?.document.uri.scheme === 'file' ? vscode.window.activeTextEditor : undefined) ||
-				vscode.window.visibleTextEditors.find((e) => e.document.uri.scheme === 'file');
-			if (!editor) return;
-			const relPath = vscode.workspace.asRelativePath(editor.document.uri);
-			const content = editor.document.getText().slice(0, 12000);
+			const editor = vscode.window.activeTextEditor || vscode.window.visibleTextEditors.find((e) => e.document.uri.scheme === 'file');
 			webviewView.webview.postMessage({
 				type: 'activeFileChanged',
-				file: {
-					name: relPath,
-					content: `File: \`${relPath}\`\n\`\`\`${editor.document.languageId}\n${content}\n\`\`\``
-				}
+				file: editor?.document.uri.scheme === 'file' ? { name: vscode.workspace.asRelativePath(editor.document.uri) } : null
 			});
 		};
 
@@ -255,7 +247,7 @@ class ProxmoxBridgeSidebarProvider implements vscode.WebviewViewProvider {
 				this._history = [];
 				await this._context.globalState.update('chatMessages', []);
 			} else if (msg.type === 'sendPrompt') {
-				let userText = String(msg.prompt || '').trim();
+				const userText = String(msg.prompt || '').trim();
 				const provider = String(msg.provider || getConfig().defaultProvider);
 				const includeWorkspace = Boolean(msg.includeWorkspace);
 				const attachments = Array.isArray(msg.images) ? (msg.images as ImageAttachment[]).map((image) => ({
@@ -274,11 +266,13 @@ class ProxmoxBridgeSidebarProvider implements vscode.WebviewViewProvider {
 
 				// A new image replaces the previous image as the subject of the request.
 				const lastTurn = attachments?.length ? [] : this._history.slice(-2);
-				const basePrompt = workspaceCtx ? `${workspaceCtx}\n\n${userText}` : userText;
-				const contextualPrompt =
-					lastTurn.length > 0
-						? `[Previous Turn]\n${lastTurn.map((m) => `${m.role === 'user' ? 'User' : 'Assistant'}: ${m.text.slice(0, 1500)}`).join('\n')}\n\n[Follow-up Request]\n${basePrompt}`
-						: basePrompt;
+				const context = [
+					lastTurn.length ? `[Previous Turn]\n${lastTurn.map((m) => `${m.role === 'user' ? 'User' : 'Assistant'}: ${m.text.slice(0, 2400)}`).join('\n')}` : '',
+					workspaceCtx,
+					typeof msg.activeFile === 'string' ? getActiveEditorContext(msg.activeFile) : '',
+					typeof msg.editorContext === 'string' ? msg.editorContext : ''
+				].filter(Boolean);
+				const contextualPrompt = context.length ? `${context.join('\n\n')}\n\n[Current Request]\n${userText}` : userText;
 
 				this._history.push({ role: 'user', text: userText });
 				await this._context.globalState.update('chatMessages', this._history.slice(-30));
@@ -861,9 +855,10 @@ class ProxmoxBridgeSidebarProvider implements vscode.WebviewViewProvider {
       if (matchedCmd && matchedCmd.expand) {
         prompt = matchedCmd.expand + prompt.slice(matchedCmd.cmd.length).trim();
       }
+      let editorContext = '';
       if (filesToSend.length > 0) {
         const textContext = filesToSend.filter((f) => f.content).map((f) => f.content);
-        if (textContext.length) prompt += '\\n\\n' + textContext.join('\\n\\n');
+        editorContext = textContext.join('\\n\\n');
         attachedFiles = [];
         renderAttachedChips();
       }
@@ -871,7 +866,10 @@ class ProxmoxBridgeSidebarProvider implements vscode.WebviewViewProvider {
       promptInput.value = '';
       sendBtn.disabled = true;
       statusEl.textContent = 'กำลังประมวลผล...';
-      vscode.postMessage({ type: 'sendPrompt', prompt, provider: modelSelect.value, includeWorkspace, images });
+      vscode.postMessage({
+        type: 'sendPrompt', prompt, provider: modelSelect.value, includeWorkspace, images, editorContext,
+        activeFile: filesToSend.includes(activeFile) ? activeFile.name : undefined
+      });
     }
 
     sendBtn.addEventListener('click', send);
@@ -1031,6 +1029,22 @@ export function activate(context: vscode.ExtensionContext) {
 }
 
 export function deactivate() {}
+
+function getActiveEditorContext(fileName: string): string {
+	const editor = vscode.window.visibleTextEditors.find(({ document }) =>
+		document.uri.scheme === 'file' && vscode.workspace.asRelativePath(document.uri) === fileName
+	);
+	if (!editor) return '';
+
+	const { document, selection } = editor;
+	const lastLine = document.lineCount - 1;
+	const startLine = Math.max(0, selection.start.line - 35);
+	const endLine = Math.min(lastLine, startLine + 119, Math.max(startLine + 95, selection.end.line + 15));
+	const range = new vscode.Range(startLine, 0, endLine, document.lineAt(endLine).text.length);
+	const content = document.getText(range);
+	const excerpt = content.length > 12000 ? `${content.slice(0, 12000)}\n[Excerpt truncated]` : content;
+	return `=== CURRENT VS CODE EDITOR: ${fileName} (excerpt starts at line ${startLine + 1}, cursor at line ${selection.active.line + 1}) ===\n\`\`\`${document.languageId}\n${excerpt}\n\`\`\``;
+}
 
 async function buildLocalWorkspaceSnapshot(maxChars = 12000): Promise<string> {
 	const uris = await vscode.workspace.findFiles(

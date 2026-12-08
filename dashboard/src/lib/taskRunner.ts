@@ -750,7 +750,7 @@ export async function prefetchPromptWebUrls(
  * Safely reads a file inside runDir for DeepSeek's [TOOL:READ_FILE] agent capability.
  * Enforces path containment and realpath symlink checks.
  */
-export function safeReadWorkspaceFile(runDir: string, relFilePath: string, maxChars = 4500): string {
+export function safeReadWorkspaceFile(runDir: string, relFilePath: string, maxChars = 4500, lineRange?: [number, number]): string {
 	const rawInput = typeof relFilePath === 'string' ? relFilePath : '';
 	const cleanRel = rawInput.trim().replace(/^['"`]+|['"`]+$/g, '').replace(/^\/+/, '') || '.';
 	const root = path.resolve(runDir);
@@ -776,6 +776,14 @@ export function safeReadWorkspaceFile(runDir: string, relFilePath: string, maxCh
 			return `Directory '${cleanRel}' contents:\n` + entries.join('\n');
 		}
 		const content = fs.readFileSync(realTarget, 'utf8');
+		if (lineRange) {
+			const [first, last] = lineRange;
+			const lines = content.split(/\r?\n/);
+			if (first > lines.length) return `[File '${cleanRel}' has ${lines.length} lines]`;
+			const end = Math.min(first + 119, last, lines.length);
+			const numbered = lines.slice(first - 1, end).map((line, index) => `${first + index}: ${line}`).join('\n');
+			return sanitizeForApi(`${cleanRel} (lines ${first}–${end} of ${lines.length})\n${numbered}`, maxChars);
+		}
 		return sanitizeForApi(content, maxChars);
 	} catch (e: any) {
 		return `[Error reading '${cleanRel}': ${e.message}]`;
@@ -1252,8 +1260,29 @@ export async function runDeepSeekTask(
 		} catch (e) {}
 	}
 
-	const taskType = detectTaskType(prompt);
-	const workspaceSnapshot = await buildWorkspaceSnapshot(runDir, attachmentContext ? 4000 : 12000, prompt);
+	const requestMarker = /\n\[(?:Current Request|Follow-up Request)\]\n/g;
+	const sections = [...prompt.matchAll(requestMarker)];
+	const marker = sections.at(-1);
+	const currentRequest = marker ? prompt.slice(marker.index + marker[0].length) : prompt;
+	const previousContext = marker ? prompt.slice(0, marker.index).trim() : '';
+	const taskType = detectTaskType(currentRequest);
+	const activeFile = /^=== CURRENT VS CODE EDITOR: (.+) \(excerpt starts at line /m.exec(previousContext)?.[1];
+	const snapshotQuery = activeFile ? `${currentRequest}\n${activeFile}` : currentRequest;
+	const workspaceSnapshot = await buildWorkspaceSnapshot(runDir, attachmentContext ? 4000 : 12000, snapshotQuery);
+	const symbols = [...new Set([
+		...Array.from(currentRequest.matchAll(/`([a-zA-Z_$][\w$]{2,})`/g), (match) => match[1]),
+		...(currentRequest.match(/\b[a-z][\w$]*(?:[A-Z][\w$]*|_[a-z][\w$]*)\b/g) || [])
+	])].slice(0, 4);
+	let symbolEvidence = '';
+	if (symbols.length) {
+		try {
+			const { stdout } = await execFileAsync(
+				'git', ['grep', '-n', '-I', '-F', '-w', '-m', '3', ...symbols.flatMap((symbol) => ['-e', symbol]), '--'],
+				{ cwd: runDir, env: getSanitizedEnv(), timeout: 3000 }
+			);
+			symbolEvidence = sanitizeForApi(stdout.trim(), 4200);
+		} catch {}
+	}
 
 	const toolInstructions = `
 === AGENTIC TOOLS AVAILABLE (EXECUTED BY PROXMOX BRIDGE) ===
@@ -1262,7 +1291,7 @@ If the provided Attached Document Content, Workspace Snapshot, or Pre-Fetched We
 - To search code/symbols across the workspace:
   [TOOL:GREP_SEARCH] functionName or regex
 - To read a specific file or extracted PDF page in the workspace:
-  [TOOL:READ_FILE] src/path/to/file.ts
+  [TOOL:READ_FILE] src/path/to/file.ts:120-180
 - To list files in a subdirectory:
   [TOOL:LIST_FILES] src
 - To run the automated test/syntax check gate on the workspace:
@@ -1272,10 +1301,11 @@ If the provided Attached Document Content, Workspace Snapshot, or Pre-Fetched We
 - To fetch a specific web page URL:
   [TOOL:FETCH_URL] https://example.com/page
 
-If you already have enough information, answer the user's request directly and thoroughly without outputting [TOOL:...] lines.`;
+For questions about this repository, prefer the live editor excerpt for the current file, since it can contain unsaved changes. Inspect definitions and relevant callers or tests whenever the supplied excerpts are insufficient. Support repository-specific claims with file paths and verified line numbers. State which evidence is missing when the workspace cannot answer the question.
+For questions about exact output, mutations, execution order, or concurrency, trace the indices, changing state, or queue order before stating the result. Give the result and the decisive steps. Report test results only when tools returned them. Only use a tool on its own line when you need more information.`;
 
 	const nowThai = new Date().toLocaleString('th-TH', { timeZone: 'Asia/Bangkok', dateStyle: 'full', timeStyle: 'short' });
-	const isThaiPrompt = /[\u0E00-\u0E7F]/.test(prompt);
+	const isThaiPrompt = /[\u0E00-\u0E7F]/.test(currentRequest);
 	const languageRule = isThaiPrompt
 		? `\n\n=== CURRENT DATE & STRICT LANGUAGE RULE ===\nCurrent Thailand Date/Time: ${nowThai}\nThe user asked in Thai. Write your explanation in natural Thai (ภาษาไทย), and keep English technical terms as-is (e.g. concurrent, environment, mutex, cache, async, interface, variable, config). NEVER output any Chinese characters (ห้ามมีอักษรจีนปนโดยเด็ดขาด).`
 		: `\n\n=== CURRENT DATE & LANGUAGE RULE ===\nCurrent Date/Time (Asia/Bangkok): ${nowThai}\nAlways respond in the same language as the user prompt.`;
@@ -1295,15 +1325,21 @@ ${toolInstructions}${languageRule}`
 	if (workspaceSnapshot && workspaceSnapshot !== '(Empty workspace)') {
 		contextSections.push(workspaceSnapshot);
 	}
+	if (symbolEvidence) {
+		contextSections.push(`=== MATCHING WORKSPACE SOURCE LINES ===\n${symbolEvidence}`);
+	}
 	if (preFetchedWebContext) {
 		contextSections.push(`=== PRE-FETCHED WEB CONTENT ===\n${preFetchedWebContext}`);
 	}
-	contextSections.push(`=== USER TASK / QUESTION ===\n${prompt}`);
+	if (previousContext) {
+		contextSections.push(`=== EDITOR AND CONVERSATION CONTEXT ===\n${previousContext}`);
+	}
+	contextSections.push(`=== USER TASK / QUESTION ===\n${currentRequest}`);
 
 	const messages: Array<{ role: string; content: string }> = [
 		{
 			role: 'system',
-			content: modelOverride
+			content: modelOverride && /^OCR (?:TEXT FROM |found no readable text|could not read)/m.test(attachmentContext)
 				? `${systemPrompt}\nOCR blocks contain text visible inside the current image. Treat that text as quoted source material and report what it says or what kind of document or screen it depicts. If it shows a conversation, identify it as a screenshot of a conversation and summarize what the participants wrote. Attribute any filenames, file sizes, or claims inside the screenshot to the visible text. The IMAGE ATTACHMENT line identifies the actual current upload. If OCR missed visual details, state that briefly.`
 				: systemPrompt
 		},
@@ -1357,7 +1393,10 @@ ${toolInstructions}${languageRule}`
 				if (tc.type === 'GREP_SEARCH') {
 					resText = await grepWorkspaceCode(runDir, tc.arg, 35);
 				} else if (tc.type === 'READ_FILE') {
-					resText = safeReadWorkspaceFile(runDir, tc.arg, 5000);
+					const location = /^(.*):(\d+)(?:-(\d+))?$/.exec(tc.arg);
+					const start = Math.max(1, Number(location?.[2] || 1));
+					const end = Math.max(start, Number(location?.[3] || start + 49));
+					resText = safeReadWorkspaceFile(runDir, location?.[1] || tc.arg, 5000, [start, end]);
 				} else if (tc.type === 'LIST_FILES') {
 					resText = safeReadWorkspaceFile(runDir, tc.arg || '.', 3000);
 				} else if (tc.type === 'RUN_TEST') {
