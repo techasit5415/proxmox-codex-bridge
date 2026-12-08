@@ -188,16 +188,24 @@ class ProxmoxBridgeSidebarProvider implements vscode.WebviewViewProvider {
 			} else if (msg.type === 'clearChat') {
 				this._history = [];
 			} else if (msg.type === 'sendPrompt') {
-				const userText = String(msg.prompt || '').trim();
+				let userText = String(msg.prompt || '').trim();
 				const provider = String(msg.provider || getConfig().defaultProvider);
+				const includeWorkspace = Boolean(msg.includeWorkspace);
 				if (!userText) return;
 
 				await this._context.globalState.update('lastProvider', provider);
+				let workspaceCtx = '';
+				if (includeWorkspace && vscode.workspace.workspaceFolders?.length) {
+					webviewView.webview.postMessage({ type: 'stage', stage: 'กำลังสแกนโครงสร้างโปรเจกต์...' });
+					workspaceCtx = await buildLocalWorkspaceSnapshot();
+				}
+
 				const lastTurn = this._history.slice(-2);
+				const basePrompt = workspaceCtx ? `${workspaceCtx}\n\n${userText}` : userText;
 				const contextualPrompt =
 					lastTurn.length > 0
-						? `[Previous Turn]\n${lastTurn.map((m) => `${m.role === 'user' ? 'User' : 'Assistant'}: ${m.text.slice(0, 1500)}`).join('\n')}\n\n[Follow-up Request]\n${userText}`
-						: userText;
+						? `[Previous Turn]\n${lastTurn.map((m) => `${m.role === 'user' ? 'User' : 'Assistant'}: ${m.text.slice(0, 1500)}`).join('\n')}\n\n[Follow-up Request]\n${basePrompt}`
+						: basePrompt;
 
 				this._history.push({ role: 'user', text: userText });
 
@@ -343,7 +351,24 @@ class ProxmoxBridgeSidebarProvider implements vscode.WebviewViewProvider {
     background: transparent;
     padding: 4px 2px;
     align-self: stretch;
+    white-space: normal;
   }
+  .md-body h1, .md-body h2, .md-body h3 { margin: 8px 0 4px 0; font-size: 13px; font-weight: 700; }
+  .md-body p { margin: 4px 0; }
+  .md-body ul, .md-body ol { margin: 4px 0 4px 18px; padding: 0; }
+  .md-body li { margin: 2px 0; }
+  .md-body code {
+    font-family: var(--vscode-editor-font-family, monospace);
+    font-size: 11.5px;
+    background: var(--vscode-textCodeBlock-background, rgba(128,128,128,0.18));
+    padding: 1px 4px; border-radius: 4px;
+  }
+  .md-body pre {
+    background: var(--vscode-editor-background);
+    border: 1px solid var(--vscode-panel-border);
+    border-radius: 6px; padding: 8px 10px; overflow-x: auto; margin: 6px 0;
+  }
+  .md-body pre code { background: transparent; padding: 0; font-size: 11.5px; white-space: pre; }
   .msg.err {
     background: rgba(239, 68, 68, 0.12);
     border: 1px solid rgba(239, 68, 68, 0.35);
@@ -608,6 +633,55 @@ class ProxmoxBridgeSidebarProvider implements vscode.WebviewViewProvider {
       }
     });
 
+    function escapeHtml(s) {
+      return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    }
+
+    function renderMarkdown(md) {
+      const codeBlocks = [];
+      let text = String(md || '').replace(/\x60\x60\x60([a-zA-Z0-9_-]*)\r?\n([\s\S]*?)\x60\x60\x60/g, (_, lang, code) => {
+        const idx = codeBlocks.length;
+        codeBlocks.push('<pre><code>' + escapeHtml(code.trimEnd()) + '</code></pre>');
+        return '@@CODEBLOCK_' + idx + '@@';
+      });
+      text = escapeHtml(text);
+      text = text.replace(/\x60([^\x60]+)\x60/g, '<code>$1</code>');
+      text = text.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+      text = text.replace(/\*([^*]+)\*/g, '<em>$1</em>');
+      const lines = text.split(/\r?\n/);
+      const out = [];
+      let inList = false;
+      for (const line of lines) {
+        if (/^@@CODEBLOCK_\d+@@$/.test(line.trim())) {
+          if (inList) { out.push('</ul>'); inList = false; }
+          out.push(line.trim());
+        } else if (/^###\s+/.test(line)) {
+          if (inList) { out.push('</ul>'); inList = false; }
+          out.push('<h3>' + line.replace(/^###\s+/, '') + '</h3>');
+        } else if (/^##\s+/.test(line)) {
+          if (inList) { out.push('</ul>'); inList = false; }
+          out.push('<h2>' + line.replace(/^##\s+/, '') + '</h2>');
+        } else if (/^#\s+/.test(line)) {
+          if (inList) { out.push('</ul>'); inList = false; }
+          out.push('<h1>' + line.replace(/^#\s+/, '') + '</h1>');
+        } else if (/^[-*]\s+/.test(line)) {
+          if (!inList) { out.push('<ul>'); inList = true; }
+          out.push('<li>' + line.replace(/^[-*]\s+/, '') + '</li>');
+        } else if (line.trim() === '') {
+          if (inList) { out.push('</ul>'); inList = false; }
+        } else {
+          if (inList) { out.push('</ul>'); inList = false; }
+          out.push('<p>' + line + '</p>');
+        }
+      }
+      if (inList) out.push('</ul>');
+      let html = out.join('');
+      codeBlocks.forEach((blk, idx) => {
+        html = html.replace('@@CODEBLOCK_' + idx + '@@', blk);
+      });
+      return html;
+    }
+
     function addMsg(cls, text, meta) {
       const hint = document.getElementById('emptyHint');
       if (hint) hint.remove();
@@ -620,7 +694,12 @@ class ProxmoxBridgeSidebarProvider implements vscode.WebviewViewProvider {
         div.appendChild(m);
       }
       const body = document.createElement('div');
-      body.textContent = text;
+      if (cls === 'ai') {
+        body.className = 'md-body';
+        body.innerHTML = renderMarkdown(text);
+      } else {
+        body.textContent = text;
+      }
       div.appendChild(body);
       if (cls === 'ai' && (text.includes('<<<SEARCH') || /(?:^|\\n)(?:patch|file):[^\\n]+/.test(text))) {
         const bar = document.createElement('div');
@@ -662,7 +741,10 @@ class ProxmoxBridgeSidebarProvider implements vscode.WebviewViewProvider {
       if (includeActiveFile && activeFile && !filesToSend.some((f) => f.name === activeFile.name)) {
         filesToSend.unshift(activeFile);
       }
-      const fileNamesLabel = filesToSend.length > 0 ? '\\n📎 ' + filesToSend.map((f) => f.name).join(', ') : '';
+      const includeWorkspace = filesToSend.length === 0;
+      const fileNamesLabel = filesToSend.length > 0
+        ? '\\n📎 ' + filesToSend.map((f) => f.name).join(', ')
+        : '\\n📁 Whole Project Context';
       const displayPrompt = prompt + fileNamesLabel;
       if (matchedCmd && matchedCmd.expand) {
         prompt = matchedCmd.expand + prompt.slice(matchedCmd.cmd.length).trim();
@@ -676,7 +758,7 @@ class ProxmoxBridgeSidebarProvider implements vscode.WebviewViewProvider {
       promptInput.value = '';
       sendBtn.disabled = true;
       statusEl.textContent = 'กำลังประมวลผล...';
-      vscode.postMessage({ type: 'sendPrompt', prompt, provider: modelSelect.value });
+      vscode.postMessage({ type: 'sendPrompt', prompt, provider: modelSelect.value, includeWorkspace });
     }
 
     sendBtn.addEventListener('click', send);
@@ -801,6 +883,33 @@ export function activate(context: vscode.ExtensionContext) {
 }
 
 export function deactivate() {}
+
+async function buildLocalWorkspaceSnapshot(maxChars = 12000): Promise<string> {
+	const uris = await vscode.workspace.findFiles(
+		'**/*',
+		'{**/node_modules/**,**/.git/**,**/dist/**,**/build/**,**/.svelte-kit/**,**/*.png,**/*.jpg,**/*.pdf,**/*.zip,**/*.lock}',
+		200
+	);
+	if (uris.length === 0) return '';
+	const rels = uris.map((u) => vscode.workspace.asRelativePath(u)).sort();
+	const parts: string[] = [`=== LOCAL VS CODE PROJECT TREE (${rels.length} files) ===\n${rels.slice(0, 120).join('\n')}`];
+	let used = parts[0].length;
+
+	const priority = ['README.md', 'go.mod', 'package.json', 'docker-compose.yml', 'pyproject.toml', 'main.go', 'cmd/server/main.go', 'src/index.ts'];
+	const chosen = uris.filter((u) => priority.includes(vscode.workspace.asRelativePath(u)));
+	for (const u of chosen) {
+		if (used >= maxChars) break;
+		try {
+			const doc = await vscode.workspace.openTextDocument(u);
+			const rel = vscode.workspace.asRelativePath(u);
+			const snippet = doc.getText().slice(0, Math.min(2500, maxChars - used));
+			const block = `\n--- FILE: ${rel} ---\n${snippet}`;
+			parts.push(block);
+			used += block.length;
+		} catch {}
+	}
+	return parts.join('\n');
+}
 
 function extractProposedEdit(text: string): {
 	filePath?: string;
