@@ -1,5 +1,7 @@
 import * as vscode from 'vscode';
 
+const QWEN_PROVIDER = 'kmitl:qwen2.5-coder:14b';
+
 const IMAGE_TYPES: Readonly<Record<string, string>> = {
 	png: 'image/png',
 	jpg: 'image/jpeg',
@@ -27,7 +29,7 @@ function getConfig(): BridgeConfig {
 		baseUrl: (cfg.get<string>('baseUrl') || 'http://192.168.5.159:3000').replace(/\/+$/, ''),
 		apiKey: (cfg.get<string>('apiKey') || '').trim(),
 		defaultWorkspace: (cfg.get<string>('defaultWorkspace') || 'auto-temp').trim(),
-		defaultProvider: (cfg.get<string>('defaultProvider') || 'kmitl:qwen2.5-coder:14b').trim()
+		defaultProvider: (cfg.get<string>('defaultProvider') || 'smart').trim()
 	};
 }
 
@@ -97,7 +99,7 @@ async function submitAndAwaitTask(
 		? await pollTaskResult(cfg.baseUrl, cfg.apiKey, taskId, onStage)
 		: submitData;
 
-	const rawLogs = result?.consensus?.finalSolution?.logs || result?.logs || JSON.stringify(result, null, 2);
+	const rawLogs = result?.consensus?.finalSolution?.answer || result?.consensus?.finalSolution?.logs || result?.answer || result?.logs || JSON.stringify(result, null, 2);
 	const cleanReply = String(rawLogs).replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
 	const diff = result?.consensus?.finalSolution?.diff || result?.diff || '';
 	return { reply: cleanReply || rawLogs, diff, raw: result };
@@ -131,8 +133,11 @@ class ProxmoxBridgeSidebarProvider implements vscode.WebviewViewProvider {
 
 		webviewView.webview.onDidReceiveMessage(async (msg) => {
 			if (msg.type === 'init') {
-				const savedProvider =
-					this._context.globalState.get<string>('lastProvider') || getConfig().defaultProvider;
+				const configuredProvider = getConfig().defaultProvider;
+				// The old key may contain the previous implicit default. Keep explicit selections on the new key.
+				const legacyProvider = this._context.globalState.get<string>('lastProvider');
+				const migratedProvider = legacyProvider === QWEN_PROVIDER && configuredProvider === 'smart' ? 'smart' : legacyProvider;
+				const savedProvider = this._context.globalState.get<string>('selectedProvider') || migratedProvider || configuredProvider;
 				const kmitlModels = await this._fetchKmitlModels();
 				webviewView.webview.postMessage({
 					type: 'modelsLoaded',
@@ -183,7 +188,7 @@ class ProxmoxBridgeSidebarProvider implements vscode.WebviewViewProvider {
 				await vscode.commands.executeCommand('workbench.action.focusAuxiliaryBar');
 				vscode.window.showInformationMessage('ลากไอคอนหุ่นยนต์ Proxmox Bridge ไปวางในแถบฝั่งขวาที่เพิ่งเปิดได้เลยครับ (VS Code จะจำตำแหน่งฝั่งขวาให้ถาวร)');
 			} else if (msg.type === 'saveProvider' && typeof msg.provider === 'string') {
-				await this._context.globalState.update('lastProvider', msg.provider);
+				await this._context.globalState.update('selectedProvider', msg.provider);
 			} else if (msg.type === 'attachSelection') {
 				const editor = vscode.window.activeTextEditor;
 				if (!editor || editor.selection.isEmpty) {
@@ -248,7 +253,7 @@ class ProxmoxBridgeSidebarProvider implements vscode.WebviewViewProvider {
 				await this._context.globalState.update('chatMessages', []);
 			} else if (msg.type === 'sendPrompt') {
 				const userText = String(msg.prompt || '').trim();
-				const provider = String(msg.provider || getConfig().defaultProvider);
+				const selectedProvider = String(msg.provider || getConfig().defaultProvider);
 				const includeWorkspace = Boolean(msg.includeWorkspace);
 				const attachments = Array.isArray(msg.images) ? (msg.images as ImageAttachment[]).map((image) => ({
 					name: image.name.split(/[\\/]/).pop()!.replace(/[^\p{L}\p{N}._ -]/gu, '_'),
@@ -256,8 +261,9 @@ class ProxmoxBridgeSidebarProvider implements vscode.WebviewViewProvider {
 					contentBase64: image.contentBase64
 				})) : undefined;
 				if (!userText) return;
+				const provider = resolveChatProvider(selectedProvider, Boolean(attachments?.length));
 
-				await this._context.globalState.update('lastProvider', provider);
+				await this._context.globalState.update('selectedProvider', selectedProvider);
 				let workspaceCtx = '';
 				if (includeWorkspace && vscode.workspace.workspaceFolders?.length) {
 					webviewView.webview.postMessage({ type: 'stage', stage: 'กำลังสแกนโครงสร้างโปรเจกต์...' });
@@ -281,7 +287,9 @@ class ProxmoxBridgeSidebarProvider implements vscode.WebviewViewProvider {
 					const { reply, diff } = await submitAndAwaitTask(contextualPrompt, provider, (stage) => {
 						webviewView.webview.postMessage({ type: 'stage', stage });
 					}, attachments);
-					const fullText = diff && diff !== '(No files modified)' ? `${reply}\n\n--- Git Diff ---\n${diff}` : reply;
+					const fullText = diff && !['(No files modified)', '(No tracked files modified)'].includes(diff)
+						? `${reply}\n\n--- Git Diff ---\n${diff}`
+						: reply;
 					this._history.push({ role: 'assistant', text: fullText, meta: provider });
 					await this._context.globalState.update('chatMessages', this._history.slice(-30));
 					webviewView.webview.postMessage({ type: 'reply', text: fullText, provider });
@@ -578,6 +586,7 @@ class ProxmoxBridgeSidebarProvider implements vscode.WebviewViewProvider {
           <button class="ghost-btn" id="attachBtn" title="แนบโค้ดที่ไฮไลต์">✂</button>
           <select id="modelSelect" title="เลือกโมเดล AI">
             <optgroup label="Core Modes">
+              <option value="smart">Smart (Codex / OCR)</option>
               <option value="codex">Codex</option>
               <option value="deepseek">DeepSeek R1</option>
               <option value="both">Dual Compare</option>
@@ -1029,6 +1038,11 @@ export function activate(context: vscode.ExtensionContext) {
 }
 
 export function deactivate() {}
+
+function resolveChatProvider(selectedProvider: string, hasImage: boolean): string {
+	if (selectedProvider !== 'smart') return selectedProvider;
+	return hasImage ? QWEN_PROVIDER : 'codex';
+}
 
 function getActiveEditorContext(fileName: string): string {
 	const editor = vscode.window.visibleTextEditors.find(({ document }) =>

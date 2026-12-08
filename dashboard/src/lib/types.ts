@@ -60,6 +60,7 @@ export interface TaskResult {
 	status: string;
 	diff: string;
 	logs: string;
+	answer?: string;
 	tokens?: TokenUsage;
 	testEvidence?: TestEvidence;
 }
@@ -122,6 +123,7 @@ export interface TaskRecord {
 	status: string;
 	diff?: string;
 	logs?: string;
+	answer?: string;
 	tokens?: TokenUsage;
 	mode?: 'single' | 'both' | 'consensus';
 	codex?: TaskResult;

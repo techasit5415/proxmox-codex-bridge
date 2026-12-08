@@ -82,6 +82,7 @@ export function saveTaskToHistory(task: Omit<TaskRecord, 'id' | 'timestamp' | 'd
 		status: task.status || 'Clean',
 		diff: task.diff || '',
 		logs: task.logs || '',
+		answer: task.answer,
 		tokens: task.tokens,
 		mode: task.mode || 'single',
 		codex: task.codex,

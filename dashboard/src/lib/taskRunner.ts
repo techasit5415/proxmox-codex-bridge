@@ -1171,6 +1171,13 @@ elif ext == '.docx':
 	};
 }
 
+function splitRequestContext(prompt: string): { currentRequest: string; previousContext: string } {
+	const marker = [...prompt.matchAll(/\n\[(?:Current Request|Follow-up Request)\]\n/g)].at(-1);
+	return marker
+		? { currentRequest: prompt.slice(marker.index + marker[0].length), previousContext: prompt.slice(0, marker.index).trim() }
+		: { currentRequest: prompt, previousContext: '' };
+}
+
 export async function runCodexTask(
 	target: string,
 	prompt: string,
@@ -1187,7 +1194,11 @@ export async function runCodexTask(
 		} catch (e) {}
 	}
 
-	const taskType = detectTaskType(prompt);
+	const { currentRequest, previousContext } = splitRequestContext(prompt);
+	const taskType = detectTaskType(currentRequest);
+	const question = previousContext
+		? `=== EDITOR AND CONVERSATION CONTEXT ===\n${previousContext}\n\n=== CURRENT USER REQUEST ===\n${currentRequest}`
+		: currentRequest;
 	const hasAttachedFiles = Boolean(attachmentContext || imageRelPaths.length > 0);
 	const repoAvailable = hasClonedRepo || hasAttachedFiles || !isScratchWorkspace(runDir);
 
@@ -1197,7 +1208,7 @@ Note: The user uploaded real file(s) for you to inspect. The extracted content a
 ${attachmentContext}\n`
 		: '';
 
-	let effectivePrompt = prompt;
+	let effectivePrompt = question;
 	if (taskType === 'general') {
 		if (repoAvailable) {
 			effectivePrompt = `[TASK TYPE: DOCUMENT & REPOSITORY ANALYSIS / ADVISORY CONSULTATION]
@@ -1205,21 +1216,22 @@ Note: The target files and/or uploaded attachments are ALREADY present directly 
 TOKEN-SAVING RULES:
 1. Do NOT run \`git clone\` into /tmp — the files are already right here in ${runDir}.
 2. If uploaded attachments are provided below (or in \`attachments/\`), base your review and analysis directly on the real uploaded files and extracted pages.
-3. Do NOT modify or create any files unless the user explicitly asked to edit files. Respond comprehensively in the requested language (e.g. Thai).
+3. Do NOT modify or create any files unless the user explicitly asked to edit files. Respond in the language of the current request.
+4. For repository questions, trace the relevant implementation and callers or tests. Cite verified file paths and line numbers. Prefer live editor excerpts for that file when the editor buffer and repository contents differ.
 ${attachmentBlock}
 User Question:
-${prompt}`;
+${question}`;
 		} else {
 			effectivePrompt = `[TASK TYPE: GENERAL CONSULTATION / ADVISORY / PLANNING]
 Note: This is a general query, planning, or advisory question (NOT a file-editing code task).
-Please respond directly, thoroughly, and comprehensively to the user's question in the requested language (e.g. Thai).
+Answer the current request in its language. If editor excerpts are provided, ground the explanation in those excerpts and state what cannot be verified.
 Do NOT attempt to search workspace files with rg/find or edit files unless explicitly instructed.
 
 User Question:
-${prompt}`;
+${question}`;
 		}
 	} else if (repoAvailable) {
-		effectivePrompt = `[Workspace Note: The target repository files and any uploaded attachments (\`attachments/\`) are already present in your working directory (${runDir}). Do NOT clone into /tmp.]${attachmentBlock}\n\n${prompt}`;
+		effectivePrompt = `[Workspace Note: The target repository files and any uploaded attachments (\`attachments/\`) are already present in your working directory (${runDir}). Do NOT clone into /tmp.]${attachmentBlock}\n\n${question}`;
 	}
 
 	const absImagePaths = imageRelPaths.map(rel => path.join(runDir, rel));
@@ -1234,11 +1246,12 @@ ${prompt}`;
 	const tokens = getLatestTokenUsage();
 
 	return {
-		provider: 'Codex (gpt-6.1-sol)',
+		provider: 'Codex',
 		branch: branchName,
 		status: status.trim() || 'Clean',
 		diff: diff.trim() || '(No tracked files modified)',
 		logs: (stdout + '\n' + stderr).trim(),
+		answer: stdout.trim() || undefined,
 		tokens: tokens || { total_tokens: 0, input_tokens: 0, cached_input_tokens: 0, output_tokens: 0, net_tokens: 0 }
 	};
 }
@@ -1260,11 +1273,7 @@ export async function runDeepSeekTask(
 		} catch (e) {}
 	}
 
-	const requestMarker = /\n\[(?:Current Request|Follow-up Request)\]\n/g;
-	const sections = [...prompt.matchAll(requestMarker)];
-	const marker = sections.at(-1);
-	const currentRequest = marker ? prompt.slice(marker.index + marker[0].length) : prompt;
-	const previousContext = marker ? prompt.slice(0, marker.index).trim() : '';
+	const { currentRequest, previousContext } = splitRequestContext(prompt);
 	const taskType = detectTaskType(currentRequest);
 	const activeFile = /^=== CURRENT VS CODE EDITOR: (.+) \(excerpt starts at line /m.exec(previousContext)?.[1];
 	const snapshotQuery = activeFile ? `${currentRequest}\n${activeFile}` : currentRequest;
@@ -2138,7 +2147,7 @@ ${mandateRules}`;
 
 	// Default: Codex Only
 	const taskBranch = branch?.trim() || `agent/codex-${timestamp}`;
-	if (onEvent) await onEvent({ type: 'stage', stage: 'Executing OpenAI Codex (gpt-6.1-sol)...' });
+	if (onEvent) await onEvent({ type: 'stage', stage: 'Executing OpenAI Codex...' });
 	const result = await runCodexTask(
 		target,
 		prompt,
@@ -2162,6 +2171,7 @@ ${mandateRules}`;
 		status: result.status,
 		diff: result.diff,
 		logs: result.logs,
+		answer: result.answer,
 		tokens: result.tokens,
 		mode: 'single',
 		testEvidence,

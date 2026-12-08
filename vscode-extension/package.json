@@ -2,7 +2,7 @@
   "name": "proxmox-codex-bridge",
   "displayName": "Proxmox Codex Bridge",
   "description": "Sidebar AI Chat & Multi-Agent Bridge for VS Code (KMITL GPU Models, OpenAI Codex, Dual & Consensus)",
-  "version": "1.10.0",
+  "version": "1.11.0",
   "publisher": "techasit5415",
   "engines": {
     "vscode": "^1.85.0"
@@ -81,8 +81,8 @@
         },
         "proxmoxBridge.defaultProvider": {
           "type": "string",
-          "default": "kmitl:qwen2.5-coder:14b",
-          "description": "Default AI engine or KMITL model (e.g. kmitl:qwen2.5-coder:14b, deepseek, codex, consensus)"
+          "default": "smart",
+          "description": "Default AI engine. Smart uses Codex for text and Qwen with OCR when an image is attached."
         }
       }
     }
