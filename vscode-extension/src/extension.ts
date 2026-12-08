@@ -564,7 +564,7 @@ class ProxmoxBridgeSidebarProvider implements vscode.WebviewViewProvider {
       const body = document.createElement('div');
       body.textContent = text;
       div.appendChild(body);
-      if (cls === 'ai' && (text.includes('\`\`\`') || text.includes('<<<SEARCH'))) {
+      if (cls === 'ai' && (text.includes('<<<SEARCH') || /(?:^|\n)(?:patch|file):[^\n]+/.test(text))) {
         const bar = document.createElement('div');
         bar.style.cssText = 'display:flex; gap:6px; margin-top:8px; padding-top:6px; border-top:1px solid var(--vscode-panel-border);';
         const diffBtn = document.createElement('button');
@@ -763,11 +763,6 @@ function extractProposedEdit(text: string): {
 	const fileMatch = /file:([^\n\r]+)[\r\n]+```[a-zA-Z0-9_\-]*[\r\n]+([\s\S]*?)```/.exec(text);
 	if (fileMatch) {
 		return { filePath: fileMatch[1].trim(), content: fileMatch[2], isPatch: false };
-	}
-
-	const codeMatch = /```[a-zA-Z0-9_\-]*[\r\n]+([\s\S]*?)```/.exec(text);
-	if (codeMatch) {
-		return { content: codeMatch[1], isPatch: false };
 	}
 
 	return null;
