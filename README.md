@@ -335,6 +335,8 @@ export BRIDGE_API_KEY="your_secret_key"
 ```bash
 apt update && apt upgrade -y
 apt install -y curl git build-essential redis-server python3 python3-pip
+# Thai and English OCR for images attached to KMITL model requests
+apt install -y tesseract-ocr tesseract-ocr-tha tesseract-ocr-eng
 
 # ติดตั้ง Node.js 22.x
 curl -fsSL https://deb.nodesource.com/setup_22.x | bash -
