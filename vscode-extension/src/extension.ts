@@ -121,8 +121,8 @@ class ProxmoxBridgeSidebarProvider implements vscode.WebviewViewProvider {
 				const file = vscode.workspace.asRelativePath(editor.document.uri);
 				const lang = editor.document.languageId;
 				webviewView.webview.postMessage({
-					type: 'selectionAttached',
-					snippet: `\nFile: \`${file}\`\n\`\`\`${lang}\n${text}\n\`\`\``
+					type: 'filesAttached',
+					files: [{ name: `${file} (selection)`, content: `File: \`${file}\`\n\`\`\`${lang}\n${text}\n\`\`\`` }]
 				});
 			} else if (msg.type === 'attachFiles') {
 				const uris = await vscode.workspace.findFiles(
@@ -144,18 +144,21 @@ class ProxmoxBridgeSidebarProvider implements vscode.WebviewViewProvider {
 				});
 				if (!picked || picked.length === 0) return;
 
-				const blocks: string[] = [];
+				const attached: Array<{ name: string; content: string }> = [];
 				for (const item of picked) {
 					try {
 						const doc = await vscode.workspace.openTextDocument(item.uri);
 						const content = doc.getText().slice(0, 12000);
-						blocks.push(`File: \`${item.label}\`\n\`\`\`${doc.languageId}\n${content}\n\`\`\``);
+						attached.push({
+							name: item.label,
+							content: `File: \`${item.label}\`\n\`\`\`${doc.languageId}\n${content}\n\`\`\``
+						});
 					} catch {}
 				}
-				if (blocks.length > 0) {
+				if (attached.length > 0) {
 					webviewView.webview.postMessage({
-						type: 'selectionAttached',
-						snippet: '\n' + blocks.join('\n\n')
+						type: 'filesAttached',
+						files: attached
 					});
 				}
 			} else if (msg.type === 'clearChat') {
@@ -339,6 +342,18 @@ class ProxmoxBridgeSidebarProvider implements vscode.WebviewViewProvider {
   .slash-item:hover { background: var(--vscode-list-hoverBackground); }
   .slash-cmd { font-weight: 600; color: var(--vscode-textLink-foreground); font-family: monospace; }
   .slash-desc { opacity: 0.75; }
+  #attachedBar { display: flex; flex-wrap: wrap; gap: 4px; }
+  .file-chip {
+    display: inline-flex; align-items: center; gap: 4px;
+    padding: 2px 7px; border-radius: 999px; font-size: 11px; font-family: monospace;
+    background: var(--vscode-badge-background); color: var(--vscode-badge-foreground);
+    max-width: 100%;
+  }
+  .file-chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 170px; }
+  .file-chip button {
+    background: none; border: none; color: inherit; cursor: pointer; padding: 0 2px; font-size: 12px; opacity: 0.8;
+  }
+  .file-chip button:hover { opacity: 1; }
   textarea {
     width: 100%; min-height: 62px; resize: vertical;
     background: var(--vscode-input-background);
@@ -380,6 +395,7 @@ class ProxmoxBridgeSidebarProvider implements vscode.WebviewViewProvider {
 
   <div class="composer">
     <div id="slashMenu"></div>
+    <div id="attachedBar"></div>
     <textarea id="promptInput" placeholder="พิมพ์คำสั่ง หรือพิมพ์ / เพื่อเลือก Tool... (Ctrl+Enter ส่ง)"></textarea>
     <div class="actions">
       <div style="display:flex; gap:5px;">
@@ -402,7 +418,31 @@ class ProxmoxBridgeSidebarProvider implements vscode.WebviewViewProvider {
     const attachFileBtn = document.getElementById('attachFileBtn');
     const slashBtn = document.getElementById('slashBtn');
     const slashMenu = document.getElementById('slashMenu');
+    const attachedBar = document.getElementById('attachedBar');
     const clearBtn = document.getElementById('clearBtn');
+    let attachedFiles = [];
+
+    function renderAttachedChips() {
+      attachedBar.innerHTML = '';
+      attachedFiles.forEach((f, idx) => {
+        const chip = document.createElement('div');
+        chip.className = 'file-chip';
+        chip.title = f.name;
+        const shortName = f.name.split('/').pop() || f.name;
+        const label = document.createElement('span');
+        label.textContent = '📄 ' + shortName;
+        const rm = document.createElement('button');
+        rm.textContent = '×';
+        rm.title = 'ลบไฟล์แนบ';
+        rm.addEventListener('click', () => {
+          attachedFiles.splice(idx, 1);
+          renderAttachedChips();
+        });
+        chip.appendChild(label);
+        chip.appendChild(rm);
+        attachedBar.appendChild(chip);
+      });
+    }
 
     const SLASH_COMMANDS = [
       { cmd: '/fix', desc: 'ตรวจหาและแก้บั๊กในโค้ด', expand: 'ช่วยตรวจหาบั๊กและแก้ไขโค้ดนี้ให้ถูกต้องพร้อมอธิบายสาเหตุ: ' },
@@ -511,9 +551,15 @@ class ProxmoxBridgeSidebarProvider implements vscode.WebviewViewProvider {
         return;
       }
       const matchedCmd = SLASH_COMMANDS.find((c) => c.expand && (prompt === c.cmd || prompt.startsWith(c.cmd + ' ')));
-      const displayPrompt = prompt;
+      const fileNamesLabel = attachedFiles.length > 0 ? '\\n📎 ' + attachedFiles.map((f) => f.name).join(', ') : '';
+      const displayPrompt = prompt + fileNamesLabel;
       if (matchedCmd && matchedCmd.expand) {
         prompt = matchedCmd.expand + prompt.slice(matchedCmd.cmd.length).trim();
+      }
+      if (attachedFiles.length > 0) {
+        prompt = prompt + '\\n\\n' + attachedFiles.map((f) => f.content).join('\\n\\n');
+        attachedFiles = [];
+        renderAttachedChips();
       }
       addMsg('user', displayPrompt);
       promptInput.value = '';
@@ -558,8 +604,13 @@ class ProxmoxBridgeSidebarProvider implements vscode.WebviewViewProvider {
         if (msg.selectedProvider) {
           modelSelect.value = msg.selectedProvider;
         }
-      } else if (msg.type === 'selectionAttached') {
-        promptInput.value = (promptInput.value ? promptInput.value + '\\n' : '') + msg.snippet;
+      } else if (msg.type === 'filesAttached' && Array.isArray(msg.files)) {
+        msg.files.forEach((f) => {
+          if (!attachedFiles.some((x) => x.name === f.name)) {
+            attachedFiles.push(f);
+          }
+        });
+        renderAttachedChips();
         promptInput.focus();
       } else if (msg.type === 'stage') {
         statusEl.textContent = '⏳ ' + msg.stage;
