@@ -64,7 +64,9 @@
 				const response = await fetch('/api/browser-lab', {
 					method: 'POST',
 					headers: { 'Content-Type': 'application/json' },
-					body: JSON.stringify({ goal: requestedGoal, page: snapshot.page, controls: snapshot.controls }),
+					body: JSON.stringify({
+						goal: requestedGoal, page: snapshot.page, controls: snapshot.controls, lastAction: trace.at(-1)
+					}),
 					signal: currentRun.signal
 				});
 				const data = await response.json();
