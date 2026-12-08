@@ -945,9 +945,10 @@ export async function processWorkspaceAttachments(
 	hasAttachments: boolean;
 	attachmentContext: string;
 	imageRelPaths: string[];
+	imageText: string[];
 }> {
 	if (!attachments || attachments.length === 0) {
-		return { hasAttachments: false, attachmentContext: '', imageRelPaths: [] };
+		return { hasAttachments: false, attachmentContext: '', imageRelPaths: [], imageText: [] };
 	}
 
 	if (onEvent) {
@@ -962,6 +963,7 @@ export async function processWorkspaceAttachments(
 
 	const sections: string[] = [];
 	const imageRelPaths: string[] = [];
+	const imageText: string[] = [];
 
 	const pyExtractorScript = `
 import sys, os, re, subprocess, zipfile
@@ -1118,12 +1120,16 @@ elif ext == '.docx':
 						{ cwd: target, env: getSanitizedEnv(), timeout: 30_000 }
 					);
 					const extracted = stdout.trim();
-					sections.push(extracted
+					const report = extracted
 						? `OCR TEXT FROM ${relImg} (may contain recognition errors):\n${extracted.slice(0, 4000)}${extracted.length > 4000 ? '\n[OCR text truncated]' : ''}`
-						: `OCR found no readable text in ${relImg}.`);
+						: `OCR found no readable text in ${relImg}.`;
+					sections.push(report);
+					imageText.push(report);
 				} catch (error) {
 					console.warn('Image OCR failed', { image: att.safeName, code: (error as NodeJS.ErrnoException).code });
-					sections.push(`OCR could not read ${relImg}. Text from this image is unavailable.`);
+					const report = `OCR could not read ${relImg}. Text from this image is unavailable.`;
+					sections.push(report);
+					imageText.push(report);
 				}
 			}
 		} else {
@@ -1152,7 +1158,8 @@ elif ext == '.docx':
 	return {
 		hasAttachments: sections.length > 0 || imageRelPaths.length > 0,
 		attachmentContext: sections.join('\n\n========================================\n\n'),
-		imageRelPaths
+		imageRelPaths,
+		imageText
 	};
 }
 
@@ -1685,7 +1692,9 @@ export async function executeTaskPipeline(
 		if (onEvent) await onEvent({ type: 'stage', stage: `Executing ${kmitlModelId || 'DeepSeek R1 (14b GPU)'} (Local Coder + Auto-Repair)...` });
 		const result = await runDeepSeekTask(
 			target,
-			prompt,
+			processedAtt.imageText.length
+				? `${prompt}\n\nFor this question about the current image, describe what the OCR text says. Use the actual upload filename from IMAGE ATTACHMENT and attribute any other filenames to the text printed inside it.`
+				: prompt,
 			taskBranch,
 			undefined,
 			preFetchedWebContext,
@@ -1693,6 +1702,10 @@ export async function executeTaskPipeline(
 			processedAtt.attachmentContext,
 			kmitlModelId
 		);
+		if (processedAtt.imageText.length) {
+			const report = processedAtt.imageText.join('\n\n');
+			result.logs = `**OCR · ข้อความที่อ่านจากรูปที่แนบ**\n\n${report.slice(0, 4000)}${report.length > 4000 ? '\n[OCR preview truncated]' : ''}\n\n---\n\n**${kmitlModelId}**\n\n${result.logs}`;
+		}
 
 		if (onEvent) await onEvent({ type: 'stage', stage: 'Running Evidence Test Gate...' });
 		const testEvidence = await runTestGate(target);
