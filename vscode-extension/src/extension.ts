@@ -272,7 +272,8 @@ class ProxmoxBridgeSidebarProvider implements vscode.WebviewViewProvider {
 					workspaceCtx = await buildLocalWorkspaceSnapshot();
 				}
 
-				const lastTurn = this._history.slice(-2);
+				// A new image replaces the previous image as the subject of the request.
+				const lastTurn = attachments?.length ? [] : this._history.slice(-2);
 				const basePrompt = workspaceCtx ? `${workspaceCtx}\n\n${userText}` : userText;
 				const contextualPrompt =
 					lastTurn.length > 0
