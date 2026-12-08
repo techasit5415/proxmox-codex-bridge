@@ -370,7 +370,39 @@
 	<div class="p-4 flex-1 overflow-y-auto text-xs font-mono">
 		<!-- THOUGHTS & REASONING TAB -->
 		{#if activeTab === 'thoughts'}
-			{#if consensusResult}
+			{#if isExecuting || taskBadgeType === 'running'}
+				<!-- Live Running Skeleton Loader -->
+				<div class="flex flex-col gap-4 py-2 font-sans animate-pulse">
+					<div class="p-3 rounded-lg bg-zinc-900/70 border border-zinc-800 flex items-center justify-between gap-3">
+						<div class="flex items-center gap-2.5 min-w-0">
+							<span class="size-2.5 rounded-full bg-amber-400 animate-ping shrink-0"></span>
+							<span class="text-xs font-mono text-amber-300 truncate">{taskBadge || 'กำลังประมวลผล...'}</span>
+						</div>
+						<div class="h-4 w-24 rounded bg-zinc-800 shrink-0"></div>
+					</div>
+
+					<!-- Chain of Thought Skeleton -->
+					<div class="p-3.5 rounded-lg border border-violet-900/40 bg-violet-950/20 flex items-center justify-between">
+						<div class="flex items-center gap-2">
+							<div class="h-4 w-4 rounded bg-violet-800/60"></div>
+							<div class="h-3.5 w-44 rounded bg-violet-800/50"></div>
+						</div>
+						<div class="h-3 w-20 rounded bg-violet-900/50"></div>
+					</div>
+
+					<!-- Response Body Skeleton -->
+					<div class="p-4 rounded-lg border border-zinc-800 bg-zinc-900/40 flex flex-col gap-3">
+						<div class="h-3.5 w-36 rounded bg-zinc-800"></div>
+						<div class="space-y-2.5 pt-1">
+							<div class="h-3 w-full rounded bg-zinc-800/80"></div>
+							<div class="h-3 w-11/12 rounded bg-zinc-800/70"></div>
+							<div class="h-3 w-4/5 rounded bg-zinc-800/60"></div>
+							<div class="h-3 w-9/12 rounded bg-zinc-800/50"></div>
+						</div>
+						<div class="h-24 w-full rounded-lg bg-zinc-950/80 border border-zinc-800/80 mt-2"></div>
+					</div>
+				</div>
+			{:else if consensusResult}
 				<ConsensusView consensus={consensusResult} />
 			{:else if dualCodex && dualDeepSeek}
 				<DualCompareView 
@@ -544,7 +576,7 @@
 	</div>
 
 	<!-- Continue Chat / Follow-up Bar -->
-	{#if (singleResult || dualCodex || consensusResult) && onFollowUp}
+	{#if !(isExecuting || taskBadgeType === 'running') && (singleResult || dualCodex || consensusResult) && onFollowUp}
 		<div class="border-t border-zinc-800/90 bg-zinc-900/60 px-4 py-3 flex items-center gap-2.5 font-sans">
 			<MessageSquarePlus class="size-4 text-indigo-400 shrink-0" strokeWidth={1.5} />
 			<input
