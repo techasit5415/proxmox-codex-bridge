@@ -46,13 +46,23 @@ A lightweight VS Code extension is included in `vscode-extension/`:
 - Command Palette (`Ctrl+Shift+P`) → **Proxmox Bridge: Ask AI in Workspace**
 - Status Bar indicator → click to check live Redis Queue & Server status
 
-### Build & Run Locally
+### Build, Package & Install (Copy-Paste Commands)
 ```bash
+# 1. Go to the extension folder
 cd vscode-extension
+
+# 2. Install dependencies & compile TypeScript
 npm install
 npm run compile
+
+# 3. Package into a .vsix installer file
+npx --yes @vscode/vsce package --allow-missing-repository
+
+# 4. Install permanently into VS Code (replace `code` with `cursor` for Cursor IDE)
+code --install-extension ./proxmox-codex-bridge-1.0.0.vsix
 ```
-Then press `F5` in VS Code (with `vscode-extension/` open) to launch an Extension Development Host, or package it with `npx @vscode/vsce package` to install the `.vsix` file permanently.
+
+> **Tip (GUI Install):** You can also open VS Code → `Ctrl+Shift+X` (Extensions) → click `...` (top-right) → **Install from VSIX...** → select `proxmox-codex-bridge-1.0.0.vsix`.
 
 Configure in VS Code Settings (`settings.json`):
 ```json
