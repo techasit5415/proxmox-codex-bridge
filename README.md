@@ -40,7 +40,8 @@
 14. [🔒 สถาปัตยกรรมความปลอดภัย (Security Architecture & Hardening)](#14--สถาปัตยกรรมความปลอดภัย-security-architecture--hardening)
 15. [⚙️ การบริหารจัดการด้วย PM2 (PM2 Operations)](#15-️-การบริหารจัดการด้วย-pm2-pm2-operations)
 16. [❓ ตารางวิเคราะห์และแก้ปัญหา (Troubleshooting Matrix)](#16--ตารางวิเคราะห์และแก้ปัญหา-troubleshooting-matrix)
-17. [📝 บันทึกประวัติการพัฒนา (Changelog)](#17--บันทึกประวัติการพัฒนา-changelog)
+17. [✨ ฟีเจอร์ Dashboard ยุคใหม่ & Windows PC Remote Agent (v2.5.0)](#17--ฟีเจอร์-dashboard-ยุคใหม่--windows-pc-remote-agent-v250)
+18. [📝 บันทึกประวัติการพัฒนา (Changelog)](#18--บันทึกประวัติการพัฒนา-changelog)
 
 ---
 
@@ -653,7 +654,49 @@ pm2 save
 
 ---
 
-## 17. 📝 บันทึกประวัติการพัฒนา (Changelog)
+## 17. ✨ ฟีเจอร์ Dashboard ยุคใหม่ & Windows PC Remote Agent (v2.5.0)
+
+### 1. Editorial Light UI, Unified Multi-Turn Chat & Strict Error Visibility
+- หน้า Dashboard ธีมสว่างอ่านง่าย (`IBM Plex Sans Thai`) แยกกลุ่มบทสนทนาที่ต่อเนื่องกันเป็น **Session เดียว** (แสดง badge `N turns` และ chat history bubbles)
+- แสดง Error ชัดเจนผ่าน **Sticky Red Toast** (มีปุ่ม Copy) และ Inline Error Banner — ไม่กลืนข้อผิดพลาด
+
+### 2. Markdown Renderer, Code Copy, Clipboard Paste & Image Lightbox
+- เรนเดอร์คำตอบแบบ XSS-Safe Markdown (Headings, Tables, Lists, Inline/Fenced Code Blocks พร้อมปุ่ม **Copy** บนทุกบล็อกโค้ด)
+- กด **`Ctrl+V`** วางภาพหน้าจอจาก Clipboard ลงช่อง Prompt เป็นไฟล์แนบได้ทันที
+- ดึงภาพที่สร้างจาก **Codex built-in `image_gen`** (`$CODEX_HOME/generated_images/...`) เข้ามาแสดงใน Gallery ของแชทอัตโนมัติ พร้อม **Fullscreen Image Lightbox** (ซูม / สลับรูป / ดาวน์โหลด)
+
+### 3. Interactive Workspace File Explorer & Live HTML Preview
+- แท็บ **Files** ค้นหาและเปิดอ่านไฟล์โค้ดใน Workspace (รวม scratch `temp-*`) พร้อมปุ่ม **Live Preview** สำหรับไฟล์ `.html` ใน sandboxed `<iframe>` (`sandbox="allow-scripts allow-forms allow-modals"`)
+
+### 4. Slash Commands, Saved Presets & Multi-Turn Session Export
+- พิมพ์ `/` ในช่อง Prompt เพื่อเรียกใช้ Built-in Slash Presets (`/review`, `/fix`, `/gen-img`, `/html`, `/explain`, `/test`, `/commit`, `/pc`) หรือเพิ่ม/ลบ Custom Presets ของตัวเองในปุ่ม **Presets**
+- เมนู **Export** ส่งออกครบทั้ง Multi-Turn Session เป็นไฟล์ `.md` หรือกด **Copy Session Markdown**
+
+### 5. Scheduled Cron Agent Jobs (→ Discord Webhook)
+- กดปุ่ม **Cron** ที่แถบ Header เพื่อสร้างงานตั้งเวลาแบบ 5-field Cron (เช่น `*/15 * * * *`, `0 9 * * *`) ให้ AI รันงานอัตโนมัติและส่งผลสรุปเข้า Discord Webhook (`DISCORD_WEBHOOK_URL`)
+
+### 6. Windows Outbound Local PC Agent (`pc-agent/`)
+- เชื่อมต่อคอมพิวเตอร์ Windows ของคุณเข้ากับ Proxmox Bridge แบบ **Outbound HTTP Long-Polling** (ไม่ต้องเปิดพอร์ตบน Windows ผ่าน NAT / OPNsense ได้ตรงๆ)
+- **ความปลอดภัย 2 ชั้น (Defense-in-Depth):** ยืนยันตัวตนด้วย `PC_AGENT_TOKEN` (`x-agent-token`) และมี **Destructive Command Blocklist** ทั้งฝั่ง Server และฝั่ง Windows (`Format-Volume`, `diskpart`, `shutdown`, `reg delete HKLM`, `rm -rf /` ฯลฯ)
+- **วิธีเปิดใช้งานบน Windows:**
+  ```powershell
+  # ตั้ง PC_AGENT_TOKEN ใน /opt/agent-bridge/.env บน Proxmox แล้ว restart PM2
+  node pc-agent/agent.mjs --url "http://192.168.1.254:3001" --token "<PC_AGENT_TOKEN>"
+  ```
+- กดปุ่ม **PC** บน Header เพื่อเปิด **Remote PowerShell Terminal** (พร้อม Quick Actions เช่น `nvidia-smi`, Top CPU, Disk Space) หรือพิมพ์ `/pc <command>` ในช่องแชทหลักได้เลย (ดูรายละเอียดเพิ่มเติมใน [pc-agent/README.md](pc-agent/README.md))
+
+---
+
+## 18. 📝 บันทึกประวัติการพัฒนา (Changelog)
+
+### v2.5.0 (Editorial Light UI, Unified Sessions, Codex Image Harvesting, Live HTML Preview, Cron Scheduler & Windows PC Agent)
+- **Editorial Light Theme & Unified Chat Sessions**: รีดีไซน์หน้า Dashboard เป็นธีมสว่างสะอาดตา, รวมแชทหลาย Turn เป็น Session เดียว (`getSessionMessages`), และระบบแจ้งเตือน Error แบบ Sticky Toast + Inline Banner
+- **XSS-Safe Markdown + Code Copy + Image Lightbox + Clipboard Paste**: เพิ่ม `MarkdownRenderer.svelte`, ปุ่ม Copy บนทุก code block, `ImageLightbox.svelte`, และ `Ctrl+V` วางรูปลงช่อง Prompt
+- **Codex Built-in `image_gen` Harvesting**: ดึงรูปใหม่จาก `$CODEX_HOME/generated_images/...` เข้า Workspace อัตโนมัติและเสิร์ฟผ่าน `/api/workspaces/[name]/file`
+- **Interactive File Explorer & Live HTML Preview**: เพิ่ม `WorkspaceFilesTab.svelte` และ `GET /api/workspaces/[name]/files` พร้อม sandboxed iframe preview สำหรับไฟล์ `.html`
+- **Slash Commands, Saved Presets & Multi-Turn Session Export**: เพิ่ม `presets.ts` และอัปเกรด Export เป็น Multi-Turn Session Markdown Report + Copy Session
+- **Scheduled Cron Agent Jobs**: เพิ่ม `scheduler.ts`, `/api/schedules`, และ `SchedulesModal.svelte` ตั้งเวลาให้ AI รันอัตโนมัติพร้อมส่งเข้า Discord
+- **Windows Outbound Local PC Agent**: เพิ่ม `pcAgent.ts`, `/api/pc-agent/*`, `RemotePcModal.svelte`, `/pc <cmd>` ในแชท และ `pc-agent/agent.mjs` พร้อม Token Auth + Destructive Blocklist (17/17 Vitest tests)
 
 ### v2.4.0 (Modular Runner, SQLite FTS5, Live Token Streaming, Follow-up Threads, Discord Alerts, Git Actions & Animated UI)
 - **Modular Runner Architecture (`dashboard/src/lib/runner/`)**: แตก `taskRunner.ts` (1,960 บรรทัด) ออกเป็นโมดูลแยกหน้าที่ชัดเจน (`workspace.ts`, `git.ts`, `web.ts`, `attachments.ts`, `codex.ts`, `providers.ts`, `abortRegistry.ts`, `discord.ts`) พร้อมย้าย legacy files (`server.mjs`, `web-server.mjs`) ไปยัง `legacy/`
