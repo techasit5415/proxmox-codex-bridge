@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { ExternalLink, Settings, Layers, BarChart3, Monitor, Activity, Sparkles } from 'lucide-svelte';
+	import { ExternalLink, Settings, Layers, BarChart3, Monitor, Activity, Sparkles, Clock, Laptop } from 'lucide-svelte';
 	import type { SystemStatus, TokenStats } from '../types';
 	import { fmtTokens } from '../types';
 
@@ -11,6 +11,8 @@
 		onOpenQueue?: () => void;
 		onOpenMetrics?: () => void;
 		onOpenAnalytics?: () => void;
+		onOpenSchedules?: () => void;
+		onOpenRemotePc?: () => void;
 	}
 
 	let {
@@ -20,7 +22,9 @@
 		onOpenSettings,
 		onOpenQueue,
 		onOpenMetrics,
-		onOpenAnalytics
+		onOpenAnalytics,
+		onOpenSchedules,
+		onOpenRemotePc
 	}: Props = $props();
 
 	let isRedisOnline = $derived(status?.redisStatus === 'online');
@@ -120,6 +124,30 @@
 					>
 						<Activity class="size-3.5 text-emerald-600" strokeWidth={1.75} />
 						<span class="hidden sm:inline font-medium">Stats</span>
+					</button>
+				{/if}
+
+				{#if onOpenSchedules}
+					<button
+						type="button"
+						onclick={onOpenSchedules}
+						class="tactile-btn flex items-center gap-1.5 px-2.5 py-1.5 hover:bg-slate-50 text-slate-600 hover:text-slate-900 cursor-pointer whitespace-nowrap"
+						title="Scheduled Cron Agent Jobs (→ Discord)"
+					>
+						<Clock class="size-3.5 text-amber-600" strokeWidth={1.75} />
+						<span class="hidden lg:inline font-medium">Cron</span>
+					</button>
+				{/if}
+
+				{#if onOpenRemotePc}
+					<button
+						type="button"
+						onclick={onOpenRemotePc}
+						class="tactile-btn flex items-center gap-1.5 px-2.5 py-1.5 hover:bg-slate-50 text-slate-600 hover:text-slate-900 cursor-pointer whitespace-nowrap"
+						title="Remote Windows PC Control (Outbound Local Agent)"
+					>
+						<Laptop class="size-3.5 text-indigo-600" strokeWidth={1.75} />
+						<span class="hidden sm:inline font-medium">PC</span>
 					</button>
 				{/if}
 

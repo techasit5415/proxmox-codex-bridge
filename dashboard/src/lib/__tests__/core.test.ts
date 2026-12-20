@@ -5,6 +5,15 @@ import path from 'path';
 import { applyLocalCodeEdits } from '../localCodeEngine';
 import { renderMarkdownToHtml } from '../markdown';
 import { collectWorkspaceImages } from '../taskRunner';
+import { isValidCronExpression, matchesCronExpression } from '../scheduler';
+import {
+	checkPcCommandSafety,
+	registerPcAgent,
+	pollPcAgentCommands,
+	executePcCommand,
+	submitPcCommandResult,
+	resetPcAgentStateForTests
+} from '../pcAgent';
 import { resolveSafeWorkspace, getSanitizedEnv, slugifyPrompt } from '../runner/workspace';
 import { isSafePublicUrl, sanitizeForApi } from '../runner/web';
 import { validateBranchName, extractGitHubRepoUrl } from '../runner/git';
@@ -230,6 +239,7 @@ describe('XSS-Safe Markdown Renderer', () => {
 		expect(html).toContain('<ul');
 		expect(html).toContain('&lt;script&gt;alert(1)&lt;/script&gt;');
 		expect(html).not.toContain('<script>');
+		expect(html).toContain('data-copy-code="1"');
 	});
 });
 
@@ -265,5 +275,70 @@ describe('Codex Built-in Image Harvesting (collectWorkspaceImages)', () => {
 		} finally {
 			fs.rmSync(tmpRoot, { recursive: true, force: true });
 		}
+	});
+});
+
+describe('Cron Scheduler Expression Matching', () => {
+	it('validates and evaluates 5-field cron expressions accurately', () => {
+		expect(isValidCronExpression('0 9 * * *')).toBe(true);
+		expect(isValidCronExpression('*/15 * * * 1-5')).toBe(true);
+		expect(isValidCronExpression('bad cron')).toBe(false);
+		expect(isValidCronExpression('0 9 * *')).toBe(false);
+
+		const mon0900 = new Date(2026, 11, 21, 9, 0, 0); // Monday 09:00
+		const mon0915 = new Date(2026, 11, 21, 9, 15, 0); // Monday 09:15
+		expect(matchesCronExpression('0 9 * * 1', mon0900)).toBe(true);
+		expect(matchesCronExpression('0 9 * * 2', mon0900)).toBe(false);
+		expect(matchesCronExpression('*/15 9 * * 1-5', mon0915)).toBe(true);
+		expect(matchesCronExpression('0 9 * * *', mon0915)).toBe(false);
+	});
+});
+
+describe('Windows Outbound PC Agent Safety & Long-Poll Roundtrip', () => {
+	beforeEach(() => resetPcAgentStateForTests());
+	afterEach(() => resetPcAgentStateForTests());
+
+	it('blocks destructive system commands and allows normal developer commands', () => {
+		expect(checkPcCommandSafety('Format-Volume -DriveLetter C').safe).toBe(false);
+		expect(checkPcCommandSafety('diskpart /s wipe.txt').safe).toBe(false);
+		expect(checkPcCommandSafety('shutdown /s /t 0').safe).toBe(false);
+		expect(checkPcCommandSafety('reg delete HKLM\\SOFTWARE\\Test /f').safe).toBe(false);
+		expect(checkPcCommandSafety('rm -rf /').safe).toBe(false);
+
+		expect(checkPcCommandSafety('nvidia-smi').safe).toBe(true);
+		expect(checkPcCommandSafety('Get-Process | Select-Object -First 5').safe).toBe(true);
+		expect(checkPcCommandSafety('git status').safe).toBe(true);
+	});
+
+	it('dispatches a command to a polling agent and resolves with stdout/exitCode', async () => {
+		const agent = registerPcAgent({
+			agentId: 'win-test-1',
+			hostname: 'DESKTOP-TEST',
+			platform: 'win32',
+			username: 'techa'
+		});
+		expect(agent.online).toBe(true);
+
+		const pollPromise = pollPcAgentCommands('win-test-1', 5000);
+		const execPromise = executePcCommand('win-test-1', 'echo hello');
+
+		const cmds = await pollPromise;
+		expect(cmds.length).toBe(1);
+		expect(cmds[0].command).toBe('echo hello');
+
+		const recorded = submitPcCommandResult({
+			cmdId: cmds[0].cmdId,
+			agentId: 'win-test-1',
+			exitCode: 0,
+			stdout: 'hello\n',
+			stderr: '',
+			durationMs: 42
+		});
+		expect(recorded).toBe(true);
+
+		const result = await execPromise;
+		expect(result.ok).toBe(true);
+		expect(result.exitCode).toBe(0);
+		expect(result.stdout).toBe('hello\n');
 	});
 });

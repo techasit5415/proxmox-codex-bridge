@@ -29,6 +29,8 @@
 	import FollowUpBanner from '../lib/components/FollowUpBanner.svelte';
 	import ToastStack from '../lib/components/ToastStack.svelte';
 	import MetricsModal from '../lib/components/MetricsModal.svelte';
+	import SchedulesModal from '../lib/components/SchedulesModal.svelte';
+	import RemotePcModal from '../lib/components/RemotePcModal.svelte';
 	import { toast } from '../lib/toast.svelte';
 
 	let { data }: { data: PageData } = $props();
@@ -43,6 +45,8 @@
 	let showQueueModal = $state<boolean>(false);
 	let showAnalyticsModal = $state<boolean>(false);
 	let showMetricsModal = $state<boolean>(false);
+	let showSchedulesModal = $state<boolean>(false);
+	let showRemotePcModal = $state<boolean>(false);
 	let showQuickCommand = $state<boolean>(false);
 	let currentEventSource: EventSource | null = null;
 
@@ -524,6 +528,65 @@
 
 	async function executeTask(explicitParentId?: string) {
 		if (!prompt.trim() || isExecuting) return;
+
+		// Direct /pc <command> shortcut -> execute on connected Windows PC Local Agent
+		const trimmedPrompt = prompt.trim();
+		if (/^\/pc(\s|$)/i.test(trimmedPrompt)) {
+			const pcCmd = trimmedPrompt.replace(/^\/pc\s*/i, '').trim();
+			if (!pcCmd) {
+				showRemotePcModal = true;
+				return;
+			}
+			isExecuting = true;
+			lastError = null;
+			taskBadge = 'Running on Windows PC...';
+			taskBadgeType = 'running';
+			try {
+				const res = await fetch('/api/pc-agent/exec', {
+					method: 'POST',
+					headers: { 'Content-Type': 'application/json' },
+					body: JSON.stringify({ command: pcCmd })
+				});
+				const data = await parseJsonSafe(res);
+				if (!res.ok) {
+					const errText = data?.result?.stderr || data?.error || `HTTP ${res.status}`;
+					taskBadge = 'PC Command Failed';
+					taskBadgeType = 'error';
+					reportError('Remote PC Command Failed', errText);
+				} else {
+					const r = data.result;
+					const mdParts = [
+						`### Windows PC (\`${r.hostname}\`) — \`${r.command}\``,
+						`- **Exit Code:** \`${r.exitCode}\` · **Duration:** \`${r.durationMs}ms\``,
+						r.stdout ? `\n\`\`\`powershell\n${r.stdout.trim()}\n\`\`\`` : '',
+						r.stderr ? `\n**stderr:**\n\`\`\`\n${r.stderr.trim()}\n\`\`\`` : ''
+					].filter(Boolean);
+					singleResult = {
+						provider: `Windows PC (${r.hostname})`,
+						branch: r.ok ? 'exit 0' : `exit ${r.exitCode}`,
+						status: r.ok ? 'Completed' : 'Failed',
+						diff: '',
+						logs: mdParts.join('\n'),
+						answer: mdParts.join('\n')
+					};
+					dualCodex = null;
+					dualDeepSeek = null;
+					consensusResult = null;
+					taskBadge = r.ok ? 'PC Command Completed' : `PC Exit ${r.exitCode}`;
+					taskBadgeType = r.ok ? 'success' : 'error';
+					if (r.ok) toast.success('PC Command สำเร็จ', `${r.hostname} (${r.durationMs}ms)`);
+					else reportError(`PC Command Exit ${r.exitCode}`, r.stderr || r.stdout || 'Command returned non-zero exit code');
+				}
+			} catch (e: any) {
+				taskBadge = 'PC Agent Error';
+				taskBadgeType = 'error';
+				reportError('PC Agent Error', e?.message || 'Failed to reach PC Agent API');
+			} finally {
+				isExecuting = false;
+			}
+			return;
+		}
+
 		isExecuting = true;
 		lastError = null;
 		const safeExplicitParent = typeof explicitParentId === 'string' && explicitParentId.trim() ? explicitParentId.trim() : undefined;
@@ -777,6 +840,8 @@
 		onOpenQueue={() => (showQueueModal = true)}
 		onOpenAnalytics={() => (showAnalyticsModal = true)}
 		onOpenMetrics={() => (showMetricsModal = true)}
+		onOpenSchedules={() => (showSchedulesModal = true)}
+		onOpenRemotePc={() => (showRemotePcModal = true)}
 	/>
 
 	<!-- Main Workspace Grid -->
@@ -936,6 +1001,31 @@
 		selectedWorkspace={activeWs === 'all' || activeWs === 'auto-temp' ? '' : activeWs}
 		onClose={() => (showMetricsModal = false)}
 	/>
+
+	<!-- Scheduled Cron Agent Jobs Modal -->
+	{#if showSchedulesModal}
+		<SchedulesModal
+			{workspaces}
+			onClose={() => (showSchedulesModal = false)}
+			onToast={(type, title, detail) => {
+				if (type === 'error') reportError(title, detail || '');
+				else if (type === 'success') toast.success(title, detail);
+				else toast.info(title, detail);
+			}}
+		/>
+	{/if}
+
+	<!-- Remote Windows PC Control Modal -->
+	{#if showRemotePcModal}
+		<RemotePcModal
+			onClose={() => (showRemotePcModal = false)}
+			onToast={(type, title, detail) => {
+				if (type === 'error') reportError(title, detail || '');
+				else if (type === 'success') toast.success(title, detail);
+				else toast.info(title, detail);
+			}}
+		/>
+	{/if}
 
 	<!-- Tactile Toast Notification Stack -->
 	<ToastStack />

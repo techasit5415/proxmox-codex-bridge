@@ -5,6 +5,7 @@
 	import ChainOfThought from './ChainOfThought.svelte';
 	import DiffViewer from './DiffViewer.svelte';
 	import MarkdownRenderer from './MarkdownRenderer.svelte';
+	import ImageLightbox from './ImageLightbox.svelte';
 
 	interface Props {
 		result: TaskResult;
@@ -15,6 +16,7 @@
 
 	let parsed = $derived(extractThoughtAndBody(result.logs || ''));
 	let isDS = $derived(Boolean(result.provider?.includes('DeepSeek') || result.provider?.includes('KMITL')));
+	let lightboxIndex = $state<number | null>(null);
 </script>
 
 <div class="flex flex-col gap-4 font-sans animate-float-in">
@@ -73,17 +75,22 @@
 					<span>ภาพที่สร้างขึ้น ({result.generatedImages.length})</span>
 				</div>
 				<div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-					{#each result.generatedImages as imgUrl (imgUrl)}
+					{#each result.generatedImages as imgUrl, idx (imgUrl)}
 						{@const fileName = decodeURIComponent((imgUrl.split('path=')[1] || imgUrl.split('/').pop() || 'image')).split('/').pop()}
 						<div class="rounded-xl border border-slate-200 bg-slate-50/70 overflow-hidden flex flex-col">
-							<a href={imgUrl} target="_blank" rel="noreferrer" class="block bg-white p-2 flex items-center justify-center">
+							<button
+								type="button"
+								onclick={() => (lightboxIndex = idx)}
+								class="block w-full bg-white p-2 flex items-center justify-center cursor-zoom-in hover:opacity-95 transition-opacity"
+								title="คลิกเพื่อขยายดูเต็มจอ"
+							>
 								<img
 									src={imgUrl}
 									alt={fileName}
 									loading="lazy"
 									class="max-h-72 w-auto rounded-lg object-contain"
 								/>
-							</a>
+							</button>
 							<div class="px-3 py-2 border-t border-slate-200/70 flex items-center justify-between gap-2 text-[11px]">
 								<span class="font-mono text-slate-600 truncate" title={fileName}>{fileName}</span>
 								<div class="flex items-center gap-1.5 shrink-0">
@@ -91,6 +98,7 @@
 										href={imgUrl}
 										target="_blank"
 										rel="noreferrer"
+										data-sveltekit-reload
 										class="p-1 rounded-md hover:bg-slate-200/70 text-slate-500 hover:text-slate-800"
 										title="เปิดภาพเต็ม"
 									>
@@ -99,6 +107,7 @@
 									<a
 										href={imgUrl}
 										download={fileName}
+										data-sveltekit-reload
 										class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-900 hover:bg-slate-800 text-white font-medium"
 									>
 										<Download class="size-3" />
@@ -109,6 +118,13 @@
 						</div>
 					{/each}
 				</div>
+				{#if lightboxIndex !== null}
+					<ImageLightbox
+						images={result.generatedImages}
+						initialIndex={lightboxIndex}
+						onClose={() => (lightboxIndex = null)}
+					/>
+				{/if}
 			</div>
 		{/if}
 	</div>

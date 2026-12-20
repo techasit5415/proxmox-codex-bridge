@@ -1,0 +1,34 @@
+# Windows Outbound Local PC Agent
+
+เชื่อมต่อคอมพิวเตอร์ Windows ของคุณเข้ากับ **Proxmox Codex Bridge** แบบ **Outbound Long-Polling** (ไม่ต้องเปิดพอร์ตบน Windows และผ่าน NAT / OPNsense ได้ทันที)
+
+## วิธีตั้งค่าและรัน (3 ขั้นตอน)
+
+1. ตั้งค่า Secret Token บน Proxmox CT ใน `/opt/agent-bridge/.env` (แล้ว `pm2 restart proxmox-codex-bridge`):
+   ```env
+   PC_AGENT_TOKEN=ตั้งรหัสลับยาวๆของคุณเอง
+   ```
+   *(ถ้าไม่ได้ตั้ง ระบบจะสร้างให้อัตโนมัติที่ `/opt/agent-bridge/dashboard/data/pc-agent-token.txt`)*
+
+2. บนเครื่อง Windows PC สร้างไฟล์ `pc-agent/.env` (ไฟล์นี้ถูก `.gitignore` อัตโนมัติ):
+   ```env
+   PC_AGENT_URL=http://192.168.1.254:3001
+   PC_AGENT_TOKEN=ใส่รหัสลับให้ตรงกับบน Proxmox
+   ```
+
+3. รัน Agent บน Windows:
+   ```powershell
+   node pc-agent/agent.mjs
+   ```
+   หรือใช้สคริปต์ PowerShell:
+   ```powershell
+   .\pc-agent\start-agent.ps1
+   ```
+
+## การใช้งานจาก Dashboard
+- กดปุ่ม **PC** ที่แถบ Header ด้านบนเพื่อเปิด **Remote PC Terminal**
+- หรือพิมพ์ `/pc <คำสั่ง PowerShell>` ในช่องแชทหลักได้เลย (เช่น `/pc nvidia-smi`, `/pc Get-Process | Sort-Object CPU -Desc | Select-Object -First 10`)
+
+## ความปลอดภัย (Defense-in-Depth)
+- ใช้ **Shared Secret Token** (`x-agent-token`) ยืนยันตัวตนทุกคำขอ
+- มี **Destructive Command Blocklist** ทั้งฝั่ง Server และฝั่ง Windows Agent บล็อกคำสั่งทำลายระบบ (`Format-Volume`, `diskpart`, `shutdown`, `reg delete HKLM`, `rm -rf /`, ฯลฯ)

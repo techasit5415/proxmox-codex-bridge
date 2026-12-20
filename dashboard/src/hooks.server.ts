@@ -1,7 +1,9 @@
 import { startTaskWorker } from '$lib/queue';
+import { startScheduler } from '$lib/scheduler';
 
-// Start Redis background task worker
+// Start Redis background task worker & Cron Agent Scheduler
 startTaskWorker();
+startScheduler();
 
 const BRIDGE_API_KEY = process.env.BRIDGE_API_KEY?.trim() || '';
 

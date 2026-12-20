@@ -33,6 +33,7 @@
 	import DiffViewer from './DiffViewer.svelte';
 	import GitActionsBar from './GitActionsBar.svelte';
 	import MarkdownRenderer from './MarkdownRenderer.svelte';
+	import WorkspaceFilesTab from './WorkspaceFilesTab.svelte';
 
 	interface Props {
 		singleResult: TaskResult | null;
@@ -85,8 +86,80 @@
 	let logFilter = $state<'all' | 'thoughts' | 'exec' | 'error'>('all');
 	let copied = $state<boolean>(false);
 	let showExportMenu = $state<boolean>(false);
+	let copiedSession = $state<boolean>(false);
 
 	let hasActiveOutput = $derived(Boolean(consensusResult || (dualCodex && dualDeepSeek) || singleResult || terminalLogs));
+	let resolvedWorkspace = $derived(
+		wsDetails?.name ||
+			(activeWs && activeWs !== 'all' && activeWs !== 'auto-temp' ? activeWs : '') ||
+			sessionThread[sessionThread.length - 1]?.workspace ||
+			''
+	);
+
+	function buildSessionMarkdown(): string {
+		const evidence = getTestEvidence();
+		const lines: string[] = [
+			`# Proxmox Codex Bridge — Session Report`,
+			`- **Date:** ${new Date().toLocaleString()}`,
+			resolvedWorkspace ? `- **Workspace:** \`${resolvedWorkspace}\`` : '',
+			sessionThread.length > 1 ? `- **Turns:** ${sessionThread.length}` : '',
+			''
+		].filter(Boolean);
+
+		if (sessionThread.length > 0) {
+			sessionThread.forEach((turn, idx) => {
+				const parsedTurn = extractThoughtAndBody(turn.logs || '');
+				const answer = turn.answer || parsedTurn.body || turn.logs || '';
+				lines.push(`## Turn ${idx + 1} — ${turn.provider}`);
+				lines.push(`### User\n${turn.prompt}\n`);
+				lines.push(`### Assistant\n${answer}\n`);
+				if (turn.generatedImages && turn.generatedImages.length > 0) {
+					lines.push(`#### Generated Images`);
+					for (const img of turn.generatedImages) {
+						lines.push(`- ![generated](${img})`);
+					}
+					lines.push('');
+				}
+				if (turn.diff && turn.diff !== '(No tracked files modified)' && turn.diff !== '(No files modified)') {
+					lines.push(`#### Diff\n\`\`\`diff\n${turn.diff}\n\`\`\`\n`);
+				}
+			});
+		} else if (consensusResult) {
+			lines.push(`## Consensus Final Solution\n${consensusResult.finalSolution?.logs || ''}\n`);
+			if (consensusResult.finalSolution?.diff) {
+				lines.push(`### Diff\n\`\`\`diff\n${consensusResult.finalSolution.diff}\n\`\`\`\n`);
+			}
+		} else if (singleResult) {
+			const parsed = extractThoughtAndBody(singleResult.logs || '');
+			lines.push(`## ${singleResult.provider}\n${singleResult.answer || parsed.body || singleResult.logs}\n`);
+			if (singleResult.generatedImages?.length) {
+				lines.push(`### Generated Images`);
+				for (const img of singleResult.generatedImages) lines.push(`- ![generated](${img})`);
+				lines.push('');
+			}
+			if (singleResult.diff) {
+				lines.push(`### Diff\n\`\`\`diff\n${singleResult.diff}\n\`\`\`\n`);
+			}
+		} else if (dualCodex && dualDeepSeek) {
+			lines.push(`## Codex\n${dualCodex.logs}\n\n## DeepSeek\n${dualDeepSeek.logs}\n`);
+		}
+
+		if (evidence?.ran) {
+			lines.push(`## Test Gate (${evidence.passed ? 'PASSED' : 'FAILED'})\n\`\`\`\n${evidence.output}\n\`\`\`\n`);
+		}
+		return lines.join('\n');
+	}
+
+	function copySessionMarkdown() {
+		const md = buildSessionMarkdown();
+		if (navigator.clipboard) {
+			navigator.clipboard.writeText(md).then(() => {
+				copiedSession = true;
+				setTimeout(() => (copiedSession = false), 1800);
+			}).catch(() => {});
+		}
+		showExportMenu = false;
+	}
 
 	function submitFollowUp() {
 		const msg = followUpInput.trim();
@@ -181,18 +254,7 @@
 		} else {
 			filename += '.md';
 			mime = 'text/markdown';
-			const evidence = getTestEvidence();
-			content = `# Proxmox Codex Bridge — Report\nDate: ${new Date().toLocaleString()}\n\n`;
-			if (consensusResult) {
-				content += `## Consensus Final Solution\n${consensusResult.finalSolution?.logs || ''}\n\n### Diff\n\`\`\`diff\n${consensusResult.finalSolution?.diff || ''}\n\`\`\`\n`;
-			} else if (singleResult) {
-				content += `## ${singleResult.provider}\n${singleResult.logs}\n\n### Diff\n\`\`\`diff\n${singleResult.diff}\n\`\`\`\n`;
-			} else if (dualCodex && dualDeepSeek) {
-				content += `## Codex\n${dualCodex.logs}\n\n## DeepSeek\n${dualDeepSeek.logs}\n`;
-			}
-			if (evidence?.ran) {
-				content += `\n## Test Gate (${evidence.passed ? 'PASSED' : 'FAILED'})\n\`\`\`\n${evidence.output}\n\`\`\`\n`;
-			}
+			content = buildSessionMarkdown();
 		}
 
 		const blob = new Blob([content], { type: mime });
@@ -336,14 +398,22 @@
 					</button>
 
 					{#if showExportMenu}
-						<div class="absolute right-0 top-9 w-44 bg-white border border-slate-200 rounded-xl shadow-lg py-1 z-50 text-xs">
+						<div class="absolute right-0 top-9 w-52 bg-white border border-slate-200 rounded-xl shadow-lg py-1 z-50 text-xs">
 							<button
 								type="button"
 								onclick={() => exportReport('markdown')}
 								class="w-full text-left px-3 py-1.5 hover:bg-slate-50 text-slate-700 cursor-pointer flex items-center justify-between"
 							>
-								<span>Markdown (.md)</span>
+								<span>Session Markdown (.md)</span>
 								<span class="text-slate-400 text-[10px]">Report</span>
+							</button>
+							<button
+								type="button"
+								onclick={copySessionMarkdown}
+								class="w-full text-left px-3 py-1.5 hover:bg-slate-50 text-slate-700 cursor-pointer flex items-center justify-between"
+							>
+								<span>{copiedSession ? 'Copied Session!' : 'Copy Session Markdown'}</span>
+								<span class="text-slate-400 text-[10px]">Clip</span>
 							</button>
 							<button
 								type="button"
@@ -575,34 +645,24 @@
 
 		<!-- FILES & COMMITS TAB -->
 		{:else if activeTab === 'files'}
-			{#if wsDetails}
+			{#if resolvedWorkspace}
 				<div class="flex flex-col gap-4 animate-float-in">
-					<GitActionsBar workspace={wsDetails.name} onUpdated={onGitUpdated} />
-					<div>
-						<div class="text-slate-500 text-[11px] uppercase tracking-wider mb-1.5 font-semibold">Recent Commits · {wsDetails.name}</div>
-						<div class="space-y-1 p-3 bg-slate-50 rounded-xl border border-slate-200/80 font-mono text-xs">
-							{#each wsDetails.recentCommits as commit}
-								<div class="text-slate-700 truncate">{commit}</div>
-							{:else}
-								<div class="text-slate-400 italic">No recent commits.</div>
-							{/each}
+					<GitActionsBar workspace={resolvedWorkspace} onUpdated={onGitUpdated} />
+					<WorkspaceFilesTab workspace={resolvedWorkspace} />
+					{#if wsDetails?.recentCommits?.length}
+						<div>
+							<div class="text-slate-500 text-[11px] uppercase tracking-wider mb-1.5 font-semibold">Recent Commits · {wsDetails.name}</div>
+							<div class="space-y-1 p-3 bg-slate-50 rounded-xl border border-slate-200/80 font-mono text-xs">
+								{#each wsDetails.recentCommits as commit}
+									<div class="text-slate-700 truncate">{commit}</div>
+								{/each}
+							</div>
 						</div>
-					</div>
-					<div>
-						<div class="text-slate-500 text-[11px] uppercase tracking-wider mb-1.5 font-semibold">Files ({wsDetails.files.length})</div>
-						<div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2 font-mono text-xs">
-							{#each wsDetails.files as file}
-								<div class="px-2.5 py-1.5 bg-slate-50 rounded-lg border border-slate-200/80 text-[11px] truncate text-slate-600 flex items-center gap-1.5">
-									<FileCode class="size-3.5 text-slate-400 shrink-0" />
-									<span class="truncate">{file}</span>
-								</div>
-							{/each}
-						</div>
-					</div>
+					{/if}
 				</div>
 			{:else}
 				<div class="text-xs text-slate-400 py-10 text-center">
-					เลือกโปรเจกต์ทางซ้ายเพื่อดูไฟล์และประวัติ Git Commit
+					เลือกโปรเจกต์ทางซ้าย หรือรันงานเพื่อเปิด File Explorer และ Live HTML Preview
 				</div>
 			{/if}
 		{/if}

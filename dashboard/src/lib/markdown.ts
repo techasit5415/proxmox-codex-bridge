@@ -29,7 +29,7 @@ function renderInline(text: string): string {
 	out = out.replace(
 		/!\[([^\]]*)\]\(((?:https?:\/\/|\/api\/workspaces\/)[^\s)]+)\)/g,
 		(_, alt, url) => {
-			return `<figure class="my-3"><img src="${url}" alt="${alt}" loading="lazy" class="max-w-full max-h-[480px] rounded-xl border border-slate-200 shadow-xs bg-slate-50 object-contain" />${alt ? `<figcaption class="text-xs text-slate-400 mt-1">${alt}</figcaption>` : ''}</figure>`;
+			return `<figure class="my-3"><img src="${url}" alt="${alt}" loading="lazy" data-lightbox-img="1" class="max-w-full max-h-[480px] rounded-xl border border-slate-200 shadow-xs bg-slate-50 object-contain cursor-zoom-in hover:opacity-95 transition-opacity" />${alt ? `<figcaption class="text-xs text-slate-400 mt-1">${alt}</figcaption>` : ''}</figure>`;
 		}
 	);
 
@@ -76,8 +76,11 @@ export function renderMarkdownToHtml(markdown: string): string {
 			}
 			i++; // skip closing fence
 			html.push(
-				`<div class="my-3 rounded-xl border border-slate-200 bg-slate-50 overflow-hidden">` +
-					`<div class="px-3 py-1.5 border-b border-slate-200/80 bg-slate-100/70 text-[11px] font-mono font-medium text-slate-500">${escapeHtml(lang)}</div>` +
+				`<div class="my-3 rounded-xl border border-slate-200 bg-slate-50 overflow-hidden" data-code-block="1">` +
+					`<div class="px-3 py-1.5 border-b border-slate-200/80 bg-slate-100/70 flex items-center justify-between gap-2">` +
+					`<span class="text-[11px] font-mono font-medium text-slate-500">${escapeHtml(lang)}</span>` +
+					`<button type="button" data-copy-code="1" class="px-2 py-0.5 rounded-md bg-white hover:bg-slate-200/70 border border-slate-200 text-[11px] font-sans font-medium text-slate-600 hover:text-slate-900 cursor-pointer transition-colors">Copy</button>` +
+					`</div>` +
 					`<pre class="p-3.5 overflow-x-auto text-[13px] font-mono text-slate-800 leading-relaxed"><code>${escapeHtml(codeLines.join('\n'))}</code></pre>` +
 					`</div>`
 			);

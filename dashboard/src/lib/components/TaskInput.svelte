@@ -1,7 +1,8 @@
 <script lang="ts">
-	import { Play, RefreshCw, Clock, Plus, GitBranch, Folder, X, Paperclip, FileText, Image as ImageIcon, Terminal } from 'lucide-svelte';
+	import { Play, RefreshCw, Clock, Plus, GitBranch, Folder, X, Paperclip, FileText, Image as ImageIcon, Terminal, Sparkles, Trash2 } from 'lucide-svelte';
 	import { detectTaskType } from '../types';
 	import type { AIModelConfig, TaskAttachmentInput } from '../types';
+	import { BUILTIN_PRESETS, loadCustomPresets, saveCustomPresets, type PromptPreset } from '../presets';
 
 	interface Props {
 		prompt: string;
@@ -42,12 +43,20 @@
 	let fileInputEl = $state<HTMLInputElement | null>(null);
 	let kmitlModels = $state<Array<{ id: string; max_context?: number; size_mb?: number }>>([]);
 	let restoredSavedProvider = $state<boolean>(false);
+	let pasteNotice = $state<string>('');
+	let showPresetsMenu = $state<boolean>(false);
+	let customPresets = $state<PromptPreset[]>([]);
+	let newPresetSlash = $state<string>('');
+	let newPresetTitle = $state<string>('');
+	let newPresetTemplate = $state<string>('');
+	let slashSelectedIndex = $state<number>(0);
 
 	$effect(() => {
 		if (!restoredSavedProvider && typeof window !== 'undefined') {
 			restoredSavedProvider = true;
 			const saved = window.localStorage.getItem('pve_bridge_last_provider');
 			if (saved) provider = saved;
+			customPresets = loadCustomPresets();
 		}
 		fetch('/api/models/kmitl')
 			.then((r) => r.json())
@@ -68,11 +77,105 @@
 	let activeModels = $derived(models.filter((m) => m.active));
 	let projectWorkspaces = $derived(workspaces.filter((w) => !w.startsWith('temp-')));
 	let isWorkspaceActive = $derived(Boolean(activeWs && activeWs !== 'all' && activeWs !== 'auto-temp'));
+	let allPresets = $derived([...BUILTIN_PRESETS, ...customPresets]);
+
+	let slashQuery = $derived.by(() => {
+		const trimmed = prompt.trimStart();
+		if (!trimmed.startsWith('/')) return null;
+		const firstSpace = trimmed.search(/\s/);
+		if (firstSpace !== -1) return null;
+		return trimmed.toLowerCase();
+	});
+
+	let matchingPresets = $derived.by(() => {
+		if (slashQuery === null) return [];
+		return allPresets.filter(
+			(p) =>
+				p.slash.toLowerCase().startsWith(slashQuery) ||
+				p.title.toLowerCase().includes(slashQuery.slice(1))
+		);
+	});
+
+	function applyPreset(preset: PromptPreset) {
+		prompt = preset.template;
+		showPresetsMenu = false;
+		slashSelectedIndex = 0;
+	}
+
+	function addCustomPreset() {
+		const rawSlash = newPresetSlash.trim().replace(/\s+/g, '-');
+		const slash = rawSlash.startsWith('/') ? rawSlash : `/${rawSlash}`;
+		const title = newPresetTitle.trim();
+		const template = newPresetTemplate.trim();
+		if (!rawSlash || !title || !template) return;
+		const next: PromptPreset[] = [
+			...customPresets,
+			{ id: `custom_${Date.now()}`, slash, title, description: 'Custom preset', template }
+		];
+		customPresets = next;
+		saveCustomPresets(next);
+		newPresetSlash = '';
+		newPresetTitle = '';
+		newPresetTemplate = '';
+	}
+
+	function removeCustomPreset(id: string) {
+		const next = customPresets.filter((p) => p.id !== id);
+		customPresets = next;
+		saveCustomPresets(next);
+	}
 
 	function handleKeydown(e: KeyboardEvent) {
+		if (matchingPresets.length > 0) {
+			if (e.key === 'ArrowDown') {
+				e.preventDefault();
+				slashSelectedIndex = (slashSelectedIndex + 1) % matchingPresets.length;
+				return;
+			}
+			if (e.key === 'ArrowUp') {
+				e.preventDefault();
+				slashSelectedIndex = (slashSelectedIndex - 1 + matchingPresets.length) % matchingPresets.length;
+				return;
+			}
+			if (e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey && !e.metaKey && !e.ctrlKey)) {
+				e.preventDefault();
+				const picked = matchingPresets[slashSelectedIndex] || matchingPresets[0];
+				if (picked) applyPreset(picked);
+				return;
+			}
+			if (e.key === 'Escape') {
+				slashSelectedIndex = 0;
+				return;
+			}
+		}
 		if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
 			onExecute();
 		}
+	}
+
+	async function handlePaste(e: ClipboardEvent) {
+		const items = e.clipboardData?.items;
+		if (!items || items.length === 0) return;
+		const imageFiles: File[] = [];
+		for (const item of Array.from(items)) {
+			if (item.kind === 'file' && item.type.startsWith('image/')) {
+				const file = item.getAsFile();
+				if (file) {
+					const ext = (file.type.split('/')[1] || 'png').replace('jpeg', 'jpg');
+					const renamed = new File([file], `clipboard_${Date.now()}.${ext}`, { type: file.type });
+					imageFiles.push(renamed);
+				}
+			}
+		}
+		if (imageFiles.length === 0) return;
+		e.preventDefault();
+		const dt = new DataTransfer();
+		for (const f of imageFiles) dt.items.add(f);
+		await readFilesAsAttachments(dt.files);
+		pasteNotice = `วางรูปจาก Clipboard แล้ว (${imageFiles.length} ไฟล์)`;
+		setTimeout(() => {
+			pasteNotice = '';
+		}, 2600);
 	}
 
 	function formatSize(b64: string): string {
@@ -225,14 +328,50 @@
 		</div>
 	</div>
 
-	<!-- Prompt Textarea -->
-	<textarea
-		bind:value={prompt}
-		onkeydown={handleKeydown}
-		rows="3"
-		placeholder="พิมพ์คำถาม สั่งแก้โค้ด หรือลากไฟล์ (PDF, DOCX, รูปภาพ, โค้ด) มาวางที่นี่... (⌘Enter เพื่อรัน)"
-		class="w-full p-3.5 bg-slate-50/70 focus:bg-white border border-slate-200/90 focus:border-slate-300 rounded-xl text-[15px] text-slate-900 focus:outline-none resize-y font-sans placeholder:text-slate-400 leading-relaxed transition-colors"
-	></textarea>
+	<!-- Prompt Textarea + Slash Command Popover -->
+	<div class="relative">
+		<textarea
+			bind:value={prompt}
+			onkeydown={handleKeydown}
+			onpaste={handlePaste}
+			rows="3"
+			placeholder="พิมพ์คำถาม, พิมพ์ / เพื่อใช้ Slash Presets, กด Ctrl+V วางรูป หรือลากไฟล์มาวางที่นี่... (⌘Enter เพื่อรัน)"
+			class="w-full p-3.5 bg-slate-50/70 focus:bg-white border border-slate-200/90 focus:border-slate-300 rounded-xl text-[15px] text-slate-900 focus:outline-none resize-y font-sans placeholder:text-slate-400 leading-relaxed transition-colors"
+		></textarea>
+
+		{#if pasteNotice}
+			<div class="mt-1.5 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-700 text-[11px] font-medium animate-fade-in">
+				<ImageIcon class="size-3.5" />
+				<span>{pasteNotice}</span>
+			</div>
+		{/if}
+
+		{#if matchingPresets.length > 0}
+			<div class="absolute left-0 right-0 top-full mt-1.5 z-30 bg-white border border-slate-200 rounded-xl shadow-lg overflow-hidden animate-fade-in">
+				<div class="px-3 py-1.5 bg-slate-50 border-b border-slate-100 text-[11px] text-slate-500 flex items-center justify-between">
+					<span class="font-medium">Slash Commands</span>
+					<span class="font-mono text-[10px]">↑↓ เลือก · Tab/Enter ใช้งาน</span>
+				</div>
+				<div class="max-h-56 overflow-y-auto divide-y divide-slate-100">
+					{#each matchingPresets as preset, idx (preset.id)}
+						<button
+							type="button"
+							onclick={() => applyPreset(preset)}
+							class="w-full px-3.5 py-2 text-left flex items-center justify-between gap-3 transition-colors cursor-pointer {idx === slashSelectedIndex ? 'bg-indigo-50/80' : 'hover:bg-slate-50'}"
+						>
+							<div class="min-w-0">
+								<div class="flex items-center gap-2">
+									<span class="font-mono text-xs font-semibold text-indigo-700">{preset.slash}</span>
+									<span class="text-xs font-medium text-slate-800 truncate">{preset.title}</span>
+								</div>
+								<p class="text-[11px] text-slate-500 truncate mt-0.5">{preset.description}</p>
+							</div>
+						</button>
+					{/each}
+				</div>
+			</div>
+		{/if}
+	</div>
 
 	<!-- Attached Files Pills -->
 	{#if attachments.length > 0}
@@ -284,6 +423,16 @@
 
 			<button
 				type="button"
+				onclick={() => (showPresetsMenu = !showPresetsMenu)}
+				class="tactile-btn text-xs px-2.5 py-1.5 rounded-lg border flex items-center gap-1.5 cursor-pointer {showPresetsMenu ? 'bg-indigo-50 border-indigo-300 text-indigo-700' : 'bg-white border-slate-200 hover:border-indigo-300 hover:bg-indigo-50/40 text-slate-600 hover:text-indigo-700'}"
+				title="Slash Commands & Saved Prompt Presets"
+			>
+				<Sparkles class="size-3.5 text-indigo-500" strokeWidth={1.75} />
+				<span>Presets</span>
+			</button>
+
+			<button
+				type="button"
 				onclick={() => (showBranchInput = !showBranchInput)}
 				class="tactile-btn text-xs px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 hover:border-slate-300 hover:bg-slate-50 text-slate-600 flex items-center gap-1.5 cursor-pointer font-mono max-w-[240px]"
 				title={branch || 'Auto branch'}
@@ -331,4 +480,81 @@
 			</button>
 		</div>
 	</div>
+
+	{#if showPresetsMenu}
+		<div class="rounded-xl border border-slate-200 bg-slate-50/80 p-3.5 space-y-3 animate-fade-in">
+			<div class="flex items-center justify-between">
+				<span class="text-xs font-semibold text-slate-800">Prompt Presets & Slash Commands</span>
+				<button
+					type="button"
+					onclick={() => (showPresetsMenu = false)}
+					class="text-slate-400 hover:text-slate-700 cursor-pointer"
+				>
+					<X class="size-3.5" />
+				</button>
+			</div>
+
+			<div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+				{#each allPresets as preset (preset.id)}
+					<div class="flex items-start justify-between gap-2 p-2.5 rounded-lg bg-white border border-slate-200/80 hover:border-indigo-300 transition-colors">
+						<button
+							type="button"
+							onclick={() => applyPreset(preset)}
+							class="text-left min-w-0 flex-1 cursor-pointer"
+						>
+							<div class="flex items-center gap-1.5">
+								<span class="font-mono text-[11px] font-semibold text-indigo-600">{preset.slash}</span>
+								<span class="text-xs font-medium text-slate-800 truncate">{preset.title}</span>
+							</div>
+							<p class="text-[11px] text-slate-500 truncate mt-0.5">{preset.description}</p>
+						</button>
+						{#if !preset.isBuiltin}
+							<button
+								type="button"
+								onclick={() => removeCustomPreset(preset.id)}
+								class="p-1 text-slate-400 hover:text-rose-600 cursor-pointer shrink-0"
+								title="ลบ Preset"
+							>
+								<Trash2 class="size-3.5" />
+							</button>
+						{/if}
+					</div>
+				{/each}
+			</div>
+
+			<div class="pt-2.5 border-t border-slate-200/80 flex flex-col gap-2">
+				<span class="text-[11px] font-medium text-slate-600">เพิ่ม Custom Preset ใหม่</span>
+				<div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+					<input
+						type="text"
+						bind:value={newPresetSlash}
+						placeholder="/my-cmd"
+						class="px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-mono text-slate-800 focus:outline-none focus:border-indigo-400"
+					/>
+					<input
+						type="text"
+						bind:value={newPresetTitle}
+						placeholder="ชื่อ Preset"
+						class="sm:col-span-2 px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-xs text-slate-800 focus:outline-none focus:border-indigo-400"
+					/>
+				</div>
+				<div class="flex gap-2">
+					<input
+						type="text"
+						bind:value={newPresetTemplate}
+						placeholder="ข้อความ Prompt Template..."
+						class="flex-1 px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-xs text-slate-800 focus:outline-none focus:border-indigo-400"
+					/>
+					<button
+						type="button"
+						onclick={addCustomPreset}
+						disabled={!newPresetSlash.trim() || !newPresetTitle.trim() || !newPresetTemplate.trim()}
+						class="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 disabled:bg-slate-200 disabled:text-slate-400 text-white text-xs font-medium cursor-pointer shrink-0"
+					>
+						บันทึก
+					</button>
+				</div>
+			</div>
+		</div>
+	{/if}
 </div>
