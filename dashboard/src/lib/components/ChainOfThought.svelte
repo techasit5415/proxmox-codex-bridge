@@ -41,7 +41,7 @@
 		{#if expanded}
 			<div
 				transition:slide={{ duration: 180 }}
-				class="pt-2.5 border-t border-violet-200/60 text-violet-950/80 whitespace-pre-wrap leading-relaxed max-h-72 overflow-y-auto pr-1 font-mono text-[11.5px]"
+				class="pt-2.5 border-t border-violet-200/60 text-violet-950/85 whitespace-pre-wrap leading-relaxed max-h-72 overflow-y-auto pr-1 font-mono text-[13px]"
 			>
 				{thoughts}
 			</div>

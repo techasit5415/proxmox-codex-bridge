@@ -44,17 +44,17 @@
 		<!-- Brand & Active Workspace -->
 		<div class="flex items-center gap-2.5 min-w-0">
 			<div class="size-7 rounded-lg bg-slate-900 text-white flex items-center justify-center shadow-xs shrink-0">
-				<Sparkles class="size-3.5" strokeWidth={2} />
+				<Sparkles class="size-4" strokeWidth={2} />
 			</div>
-			<span class="font-semibold text-[14px] tracking-tight text-slate-900 whitespace-nowrap">codex-bridge</span>
+			<span class="font-semibold text-[15px] tracking-tight text-slate-900 whitespace-nowrap">codex-bridge</span>
 			<span class="text-slate-300">/</span>
-			<span class="font-mono text-slate-600 text-[11px] px-2 py-0.5 rounded-full bg-slate-100 border border-slate-200/80 truncate max-w-[160px]">
+			<span class="font-mono text-slate-600 text-xs px-2.5 py-0.5 rounded-full bg-slate-100 border border-slate-200/80 truncate max-w-[160px]">
 				{activeWs}
 			</span>
 		</div>
 
 		<!-- Right Telemetry & Clean Action Bar -->
-		<div class="flex items-center gap-2 text-[11px] shrink-0">
+		<div class="flex items-center gap-2 text-xs shrink-0">
 			<!-- Live Queue Pill -->
 			<button
 				type="button"

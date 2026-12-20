@@ -353,11 +353,11 @@
 					</div>
 				</div>
 
-				<div class="text-[12px] line-clamp-2 text-slate-800 leading-snug font-medium">
+				<div class="text-[13px] line-clamp-2 text-slate-800 leading-snug font-medium">
 					{item.prompt || '(No prompt)'}
 				</div>
 
-				<div class="flex items-center justify-between font-mono text-[10px] text-slate-400">
+				<div class="flex items-center justify-between font-mono text-[11px] text-slate-400">
 					<span class="truncate max-w-[115px]">{formatWorkspaceLabel(item.workspace)}</span>
 					<div class="flex items-center gap-1.5">
 						{#if item.durationMs}

@@ -114,7 +114,7 @@
 					<div
 						bind:this={thinkingBoxEl}
 						transition:slide={{ duration: 160 }}
-						class="px-3.5 pb-3 text-[11.5px] font-mono text-violet-950/80 whitespace-pre-wrap leading-relaxed max-h-52 overflow-y-auto"
+						class="px-3.5 pb-3 text-[13px] font-mono text-violet-950/85 whitespace-pre-wrap leading-relaxed max-h-56 overflow-y-auto"
 					>
 						{thinkingStream.slice(-3600)}<span class="inline-block w-1.5 h-3.5 bg-violet-500 align-middle ml-0.5 animate-cursor-blink"></span>
 					</div>
@@ -130,7 +130,7 @@
 				</div>
 				<pre
 					bind:this={contentBoxEl}
-					class="text-xs font-mono text-slate-800 whitespace-pre-wrap leading-relaxed break-words max-h-60 overflow-y-auto"
+					class="text-[13.5px] font-mono text-slate-800 whitespace-pre-wrap leading-relaxed break-words max-h-64 overflow-y-auto"
 				>{contentStream.slice(-4000)}<span class="inline-block w-1.5 h-3.5 bg-emerald-600 align-middle ml-0.5 animate-cursor-blink"></span></pre>
 			</div>
 		{:else if !thinkingStream}

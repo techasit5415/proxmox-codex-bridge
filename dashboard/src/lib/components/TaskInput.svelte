@@ -231,7 +231,7 @@
 		onkeydown={handleKeydown}
 		rows="3"
 		placeholder="พิมพ์คำถาม สั่งแก้โค้ด หรือลากไฟล์ (PDF, DOCX, รูปภาพ, โค้ด) มาวางที่นี่... (⌘Enter เพื่อรัน)"
-		class="w-full p-3.5 bg-slate-50/70 focus:bg-white border border-slate-200/90 focus:border-slate-300 rounded-xl text-[13.5px] text-slate-900 focus:outline-none resize-y font-sans placeholder:text-slate-400 leading-relaxed transition-colors"
+		class="w-full p-3.5 bg-slate-50/70 focus:bg-white border border-slate-200/90 focus:border-slate-300 rounded-xl text-[15px] text-slate-900 focus:outline-none resize-y font-sans placeholder:text-slate-400 leading-relaxed transition-colors"
 	></textarea>
 
 	<!-- Attached Files Pills -->
@@ -318,7 +318,7 @@
 				type="button"
 				onclick={onExecute}
 				disabled={isExecuting || !prompt.trim()}
-				class="tactile-btn h-9 px-4.5 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:bg-slate-200 disabled:text-slate-400 text-white font-medium text-xs shadow-sm flex items-center gap-2 cursor-pointer shrink-0 whitespace-nowrap"
+				class="tactile-btn h-9 px-5 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:bg-slate-200 disabled:text-slate-400 text-white font-medium text-[13px] shadow-sm flex items-center gap-2 cursor-pointer shrink-0 whitespace-nowrap"
 			>
 				{#if isExecuting}
 					<RefreshCw class="size-3.5 animate-spin" strokeWidth={2} />

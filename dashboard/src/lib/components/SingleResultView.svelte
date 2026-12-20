@@ -60,7 +60,7 @@
 		</div>
 
 		{#if parsed.body}
-			<div class="text-slate-800 whitespace-pre-wrap leading-7 font-sans text-[14px] select-text">
+			<div class="text-slate-800 whitespace-pre-wrap leading-7 font-sans text-[15.5px] select-text">
 				{parsed.body}
 			</div>
 		{:else}
