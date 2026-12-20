@@ -34,6 +34,7 @@
 	import GitActionsBar from './GitActionsBar.svelte';
 	import MarkdownRenderer from './MarkdownRenderer.svelte';
 	import WorkspaceFilesTab from './WorkspaceFilesTab.svelte';
+	import LiveStreamPanel from './LiveStreamPanel.svelte';
 
 	interface Props {
 		singleResult: TaskResult | null;
@@ -49,6 +50,14 @@
 		sessionThread?: TaskRecord[];
 		isExecuting?: boolean;
 		canFollowUp?: boolean;
+		liveTaskId?: string | null;
+		livePrompt?: string;
+		liveProvider?: string;
+		thinkingStream?: string;
+		contentStream?: string;
+		liveStartedAt?: number | null;
+		isCancelling?: boolean;
+		onCancelLive?: () => void;
 		onApplyStarter?: (starterPrompt: string, starterProvider: ProviderMode) => void;
 		onSelectHistoryTask?: (item: TaskRecord) => void;
 		onFollowUp?: (message: string) => void;
@@ -71,6 +80,14 @@
 		sessionThread = [],
 		isExecuting = false,
 		canFollowUp = false,
+		liveTaskId = null,
+		livePrompt = '',
+		liveProvider = 'codex',
+		thinkingStream = '',
+		contentStream = '',
+		liveStartedAt = null,
+		isCancelling = false,
+		onCancelLive,
 		onApplyStarter,
 		onSelectHistoryTask,
 		onFollowUp,
@@ -87,6 +104,14 @@
 	let copied = $state<boolean>(false);
 	let showExportMenu = $state<boolean>(false);
 	let copiedSession = $state<boolean>(false);
+	let liveAnchorEl = $state<HTMLDivElement | null>(null);
+
+	$effect(() => {
+		if (isExecuting && liveAnchorEl) {
+			activeTab = 'thoughts';
+			liveAnchorEl.scrollIntoView({ behavior: 'smooth', block: 'end' });
+		}
+	});
 
 	let hasActiveOutput = $derived(Boolean(consensusResult || (dualCodex && dualDeepSeek) || singleResult || terminalLogs));
 	let resolvedWorkspace = $derived(
@@ -532,7 +557,7 @@
 				<SingleResultView result={singleResult} onViewDiffTab={() => (activeTab = 'diff')} />
 			{:else if terminalLogs}
 				<pre class="text-xs font-mono text-slate-700 bg-slate-50 border border-slate-200/80 rounded-xl p-4 whitespace-pre-wrap overflow-x-auto">{terminalLogs}</pre>
-			{:else}
+			{:else if !isExecuting}
 				<!-- Clean Executive Empty State -->
 				<div class="max-w-2xl mx-auto py-8 flex flex-col gap-7 animate-float-in">
 					<div class="text-center space-y-2">
@@ -586,6 +611,31 @@
 							</div>
 						</div>
 					{/if}
+				</div>
+			{/if}
+
+			{#if isExecuting}
+				<div bind:this={liveAnchorEl} class="mt-5 pt-5 border-t border-slate-100 space-y-3 animate-float-in">
+					{#if livePrompt.trim()}
+						<div class="flex justify-end">
+							<div class="max-w-[85%] rounded-2xl rounded-tr-sm bg-indigo-600 text-white px-4 py-2.5 text-[14.5px] whitespace-pre-wrap shadow-xs">
+								<div class="text-[10px] font-mono text-indigo-200 mb-0.5">
+									Turn {sessionThread.length + 1} · You
+								</div>
+								{livePrompt}
+							</div>
+						</div>
+					{/if}
+					<LiveStreamPanel
+						taskId={liveTaskId}
+						stage={taskBadge}
+						provider={liveProvider}
+						{thinkingStream}
+						{contentStream}
+						startedAt={liveStartedAt}
+						{isCancelling}
+						onCancel={onCancelLive}
+					/>
 				</div>
 			{/if}
 

@@ -25,7 +25,6 @@
 	import SettingsModal from '../lib/components/SettingsModal.svelte';
 	import QueueModal from '../lib/components/QueueModal.svelte';
 	import AnalyticsModal from '../lib/components/AnalyticsModal.svelte';
-	import LiveStreamPanel from '../lib/components/LiveStreamPanel.svelte';
 	import FollowUpBanner from '../lib/components/FollowUpBanner.svelte';
 	import ToastStack from '../lib/components/ToastStack.svelte';
 	import MetricsModal from '../lib/components/MetricsModal.svelte';
@@ -909,19 +908,6 @@
 				/>
 			{/if}
 
-			{#if isExecuting}
-				<LiveStreamPanel
-					taskId={activeTaskId}
-					stage={taskBadge}
-					{provider}
-					{thinkingStream}
-					{contentStream}
-					startedAt={activeStartedAt}
-					{isCancelling}
-					onCancel={() => activeTaskId && handleCancelQueueJob(activeTaskId)}
-				/>
-			{/if}
-
 			{#if lastError}
 				<div class="rounded-2xl border border-rose-300 bg-rose-50 px-4 py-3 flex items-start justify-between gap-3 animate-float-in">
 					<div class="min-w-0 flex-1">
@@ -951,6 +937,14 @@
 				{sessionThread}
 				{activeWs}
 				{isExecuting}
+				liveTaskId={activeTaskId}
+				livePrompt={prompt}
+				liveProvider={provider}
+				{thinkingStream}
+				{contentStream}
+				liveStartedAt={activeStartedAt}
+				{isCancelling}
+				onCancelLive={() => activeTaskId && handleCancelQueueJob(activeTaskId)}
 				canFollowUp={Boolean(selectedTaskId)}
 				onApplyStarter={handleApplyStarter}
 				onSelectHistoryTask={selectHistoryTask}
