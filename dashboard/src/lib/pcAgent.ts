@@ -109,17 +109,36 @@ interface AgentSession extends PcAgentInfo {
 	pollWaiter: ((cmds: PcCommandRequest[]) => void) | null;
 }
 
-const agents = new Map<string, AgentSession>();
-const pendingResolvers = new Map<
-	string,
-	{
-		resolve: (res: PcCommandResult) => void;
-		reject: (err: Error) => void;
-		timer: ReturnType<typeof setTimeout>;
-		meta: { agentId: string; hostname: string; command: string; startedAt: number };
-	}
->();
-const commandHistory: PcCommandResult[] = [];
+interface PcAgentGlobalState {
+	agents: Map<string, AgentSession>;
+	pendingResolvers: Map<
+		string,
+		{
+			resolve: (res: PcCommandResult) => void;
+			reject: (err: Error) => void;
+			timer: ReturnType<typeof setTimeout>;
+			meta: { agentId: string; hostname: string; command: string; startedAt: number };
+		}
+	>;
+	commandHistory: PcCommandResult[];
+}
+
+const g = globalThis as unknown as { __pveBridgePcAgentState?: PcAgentGlobalState };
+if (!g.__pveBridgePcAgentState) {
+	g.__pveBridgePcAgentState = {
+		agents: new Map(),
+		pendingResolvers: new Map(),
+		commandHistory: []
+	};
+}
+
+const agents = g.__pveBridgePcAgentState.agents;
+const pendingResolvers = g.__pveBridgePcAgentState.pendingResolvers;
+const commandHistory = g.__pveBridgePcAgentState.commandHistory;
+
+export function isPcAgentRegistered(agentId: string): boolean {
+	return agents.has(agentId);
+}
 
 const AGENT_OFFLINE_AFTER_MS = 45_000;
 

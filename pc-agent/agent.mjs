@@ -183,6 +183,10 @@ async function mainLoop() {
 				if (pollRes.status === 401) {
 					throw new Error('Unauthorized (401) — check PC_AGENT_TOKEN');
 				}
+				if (pollRes.status === 410) {
+					console.log('[PC Agent] Server restarted — re-registering immediately...');
+					break;
+				}
 				if (!pollRes.ok) {
 					throw new Error(`Poll HTTP ${pollRes.status}`);
 				}
