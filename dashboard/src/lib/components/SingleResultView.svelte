@@ -4,6 +4,7 @@
 	import { fmtTokenBadge, extractThoughtAndBody } from '../types';
 	import ChainOfThought from './ChainOfThought.svelte';
 	import DiffViewer from './DiffViewer.svelte';
+	import MarkdownRenderer from './MarkdownRenderer.svelte';
 
 	interface Props {
 		result: TaskResult;
@@ -59,10 +60,8 @@
 			{/if}
 		</div>
 
-		{#if parsed.body}
-			<div class="text-slate-800 whitespace-pre-wrap leading-7 font-sans text-[15.5px] select-text">
-				{parsed.body}
-			</div>
+		{#if result.answer || parsed.body}
+			<MarkdownRenderer content={result.answer || parsed.body} />
 		{:else}
 			<div class="text-slate-400 italic py-2 text-xs">No response body recorded.</div>
 		{/if}

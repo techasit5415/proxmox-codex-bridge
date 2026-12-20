@@ -32,6 +32,7 @@
 	import ConsensusView from './ConsensusView.svelte';
 	import DiffViewer from './DiffViewer.svelte';
 	import GitActionsBar from './GitActionsBar.svelte';
+	import MarkdownRenderer from './MarkdownRenderer.svelte';
 
 	interface Props {
 		singleResult: TaskResult | null;
@@ -418,12 +419,12 @@
 								</div>
 							</div>
 							<!-- Assistant Reply Bubble -->
-							<div class="max-w-[95%] rounded-2xl rounded-tl-sm bg-slate-50/80 border border-slate-200/80 px-4 py-3 text-[14.5px] text-slate-800 whitespace-pre-wrap leading-7">
+							<div class="max-w-[95%] rounded-2xl rounded-tl-sm bg-slate-50/80 border border-slate-200/80 px-4 py-3 text-slate-800">
 								<div class="flex items-center justify-between text-[10px] font-mono text-slate-400 mb-1">
 									<span>{turn.provider}</span>
 									<span>{fmtTokens(getNetTokens(turn.tokens))} net</span>
 								</div>
-								{turn.answer || turnParsed.body || '(No response body)'}
+								<MarkdownRenderer content={turn.answer || turnParsed.body || '(No response body)'} class="text-[14.5px]" />
 							</div>
 						</div>
 					{/each}

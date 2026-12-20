@@ -3,6 +3,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { applyLocalCodeEdits } from '../localCodeEngine';
+import { renderMarkdownToHtml } from '../markdown';
 import { resolveSafeWorkspace, getSanitizedEnv, slugifyPrompt } from '../runner/workspace';
 import { isSafePublicUrl, sanitizeForApi } from '../runner/web';
 import { validateBranchName, extractGitHubRepoUrl } from '../runner/git';
@@ -205,5 +206,28 @@ describe('Local Code Engine Indentation-Tolerant Patching', () => {
 		} finally {
 			fs.rmSync(tmpDir, { recursive: true, force: true });
 		}
+	});
+});
+
+describe('XSS-Safe Markdown Renderer', () => {
+	it('renders bold, inline code, fenced code blocks, lists, and escapes raw HTML', () => {
+		const md = [
+			'# สรุปผล',
+			'ผมคือ **Codex** ใช้ `npm test` และ <script>alert(1)</script>',
+			'- ข้อ 1',
+			'- ข้อ 2',
+			'```ts',
+			'const x = 1 < 2;',
+			'```'
+		].join('\n');
+
+		const html = renderMarkdownToHtml(md);
+		expect(html).toContain('<h1');
+		expect(html).toContain('<strong');
+		expect(html).toContain('Codex</strong>');
+		expect(html).toContain('<code');
+		expect(html).toContain('<ul');
+		expect(html).toContain('&lt;script&gt;alert(1)&lt;/script&gt;');
+		expect(html).not.toContain('<script>');
 	});
 });
