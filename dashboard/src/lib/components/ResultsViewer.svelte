@@ -14,7 +14,8 @@
 		Send,
 		MessageSquarePlus,
 		CornerDownRight,
-		RotateCcw
+		RotateCcw,
+		ArrowDown
 	} from 'lucide-svelte';
 	import type {
 		TaskResult,
@@ -105,11 +106,35 @@
 	let showExportMenu = $state<boolean>(false);
 	let copiedSession = $state<boolean>(false);
 	let liveAnchorEl = $state<HTMLDivElement | null>(null);
+	let scrollBodyEl = $state<HTMLDivElement | null>(null);
+	let showScrollToBottom = $state<boolean>(false);
+
+	function scrollToBottom(smooth = true) {
+		if (!scrollBodyEl) return;
+		scrollBodyEl.scrollTo({
+			top: scrollBodyEl.scrollHeight,
+			behavior: smooth ? 'smooth' : 'auto'
+		});
+	}
+
+	function handleBodyScroll() {
+		if (!scrollBodyEl) return;
+		const distFromBottom = scrollBodyEl.scrollHeight - scrollBodyEl.scrollTop - scrollBodyEl.clientHeight;
+		showScrollToBottom = distFromBottom > 180;
+	}
 
 	$effect(() => {
-		if (isExecuting && liveAnchorEl) {
+		if (isExecuting) {
 			activeTab = 'thoughts';
-			liveAnchorEl.scrollIntoView({ behavior: 'smooth', block: 'end' });
+			requestAnimationFrame(() => scrollToBottom(true));
+		}
+	});
+
+	$effect(() => {
+		if (singleResult || dualCodex || consensusResult || sessionThread.length) {
+			if (activeTab === 'thoughts') {
+				requestAnimationFrame(() => scrollToBottom(true));
+			}
 		}
 	});
 
@@ -313,7 +338,7 @@
 	}
 </script>
 
-<div class="surface-card rounded-2xl flex-1 flex flex-col overflow-hidden min-h-[480px]">
+<div class="surface-card relative rounded-2xl flex-1 flex flex-col overflow-hidden min-h-[520px] max-h-[calc(100vh-130px)]">
 	<!-- Clean Uncluttered Header Tabs -->
 	<div class="flex items-center justify-between gap-3 border-b border-slate-100 px-4 bg-white">
 		<div class="flex items-center gap-1 overflow-x-auto text-xs">
@@ -495,8 +520,12 @@
 		</div>
 	{/if}
 
-	<!-- Body Content -->
-	<div class="p-5 sm:p-6 overflow-y-auto flex-1 text-[14px] leading-relaxed bg-white">
+	<!-- Body Content (Scrollable Chat Viewport) -->
+	<div
+		bind:this={scrollBodyEl}
+		onscroll={handleBodyScroll}
+		class="p-5 sm:p-6 overflow-y-auto overscroll-contain flex-1 text-[14px] leading-relaxed bg-white"
+	>
 		{#if activeTab === 'thoughts'}
 			{#if sessionThread.length > 1}
 				<div class="mb-5 space-y-3.5 pb-5 border-b border-slate-100">
@@ -717,6 +746,18 @@
 			{/if}
 		{/if}
 	</div>
+
+	{#if showScrollToBottom && activeTab === 'thoughts'}
+		<button
+			type="button"
+			onclick={() => scrollToBottom(true)}
+			class="absolute right-5 bottom-16 z-20 px-3 py-1.5 rounded-full bg-slate-900/90 hover:bg-slate-800 text-white text-xs font-medium shadow-lg flex items-center gap-1.5 cursor-pointer animate-fade-in"
+			title="เลื่อนลงล่างสุด"
+		>
+			<ArrowDown class="size-3.5" />
+			<span>ล่างสุด</span>
+		</button>
+	{/if}
 
 	<!-- Clean Follow-up Input Footer -->
 	{#if !(isExecuting || taskBadgeType === 'running') && (singleResult || dualCodex || consensusResult) && onFollowUp}

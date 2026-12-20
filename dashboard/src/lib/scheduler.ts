@@ -1,6 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import { envConfig } from './env';
+import { getSharedSqliteDb } from './db';
 
 export interface ScheduledJob {
 	id: string;
@@ -99,7 +100,44 @@ export function matchesCronExpression(expr: string, date: Date): boolean {
 	);
 }
 
+function rowToScheduledJob(row: any): ScheduledJob {
+	return {
+		id: String(row.id),
+		name: String(row.name),
+		prompt: String(row.prompt),
+		provider: String(row.provider),
+		workspace: String(row.workspace),
+		cronExpr: String(row.cron_expr),
+		enabled: Boolean(row.enabled),
+		createdAt: Number(row.created_at),
+		lastRunAt: row.last_run_at ? Number(row.last_run_at) : undefined,
+		lastRunMinuteKey: row.last_run_minute_key || undefined,
+		lastTaskId: row.last_task_id || undefined,
+		lastError: row.last_error || undefined
+	};
+}
+
+let migratedSchedulesJson = false;
+
 export function listScheduledJobs(): ScheduledJob[] {
+	const db = getSharedSqliteDb();
+	if (db) {
+		try {
+			const rows = db.prepare('SELECT * FROM scheduled_jobs ORDER BY created_at DESC').all();
+			if (rows.length === 0 && !migratedSchedulesJson) {
+				migratedSchedulesJson = true;
+				const legacyFile = getScheduleFilePath();
+				if (fs.existsSync(legacyFile)) {
+					const parsed = JSON.parse(fs.readFileSync(legacyFile, 'utf8'));
+					if (Array.isArray(parsed) && parsed.length > 0) {
+						saveScheduledJobs(parsed);
+						return parsed;
+					}
+				}
+			}
+			return rows.map(rowToScheduledJob);
+		} catch {}
+	}
 	try {
 		const file = getScheduleFilePath();
 		if (!fs.existsSync(file)) return [];
@@ -112,6 +150,40 @@ export function listScheduledJobs(): ScheduledJob[] {
 }
 
 function saveScheduledJobs(jobs: ScheduledJob[]): void {
+	const db = getSharedSqliteDb();
+	if (db) {
+		try {
+			db.exec('BEGIN');
+			db.exec('DELETE FROM scheduled_jobs');
+			const stmt = db.prepare(`
+				INSERT INTO scheduled_jobs
+				(id, name, prompt, provider, workspace, cron_expr, enabled, created_at, last_run_at, last_run_minute_key, last_task_id, last_error)
+				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			`);
+			for (const j of jobs) {
+				stmt.run(
+					j.id,
+					j.name,
+					j.prompt,
+					j.provider,
+					j.workspace,
+					j.cronExpr,
+					j.enabled ? 1 : 0,
+					j.createdAt,
+					j.lastRunAt ?? null,
+					j.lastRunMinuteKey ?? null,
+					j.lastTaskId ?? null,
+					j.lastError ?? null
+				);
+			}
+			db.exec('COMMIT');
+			return;
+		} catch {
+			try {
+				db.exec('ROLLBACK');
+			} catch {}
+		}
+	}
 	const file = getScheduleFilePath();
 	fs.mkdirSync(path.dirname(file), { recursive: true });
 	const tmp = `${file}.tmp`;

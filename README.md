@@ -699,6 +699,7 @@ pm2 save
   - **OpenAI Codex CLI (ChatGPT Plus):** อ่าน `rate_limits` จริงจาก `/root/.codex/sessions/*.jsonl` แสดงทั้ง **5h Window** และ **Weekly Window** พร้อมเวลารีเซ็ต
   - **OpenAI API & Claude API:** จับค่าจริงจาก HTTP Rate-Limit Headers (`x-ratelimit-remaining-tokens`, `anthropic-ratelimit-tokens-remaining`)
   - **Gemini & Daily Budget:** คำนวณ `% เหลือ` จากยอดใช้งาน 24 ชม. เทียบกับ Daily Budget ที่ปรับตั้งเองได้ + แสดง **Context Window % ที่เหลือ** (`Ctx เหลือ XX%`) บนทุกคำตอบของ OpenAI / Claude / Gemini
+- **Unified SQLite Store (`tasks_history.sqlite`) + AES-256-GCM Secret Encryption:** ยุบรวมประวัติแชท (`tasks`), รายชื่อโมเดล (`ai_models`), งานตั้งเวลา (`scheduled_jobs`), และโควต้า (`quota_budgets`/`quota_headers`) ลงใน SQLite ไฟล์เดียว พร้อมเข้ารหัส API Key ที่เพิ่มผ่านหน้าเว็บด้วย **AES-256-GCM (`enc:v1:...`)** และ auto-migrate จากไฟล์ JSON เดิมอัตโนมัติ
 
 ---
 

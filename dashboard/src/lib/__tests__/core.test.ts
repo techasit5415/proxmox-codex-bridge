@@ -25,7 +25,8 @@ import {
 import { resolveSafeWorkspace, getSanitizedEnv, slugifyPrompt } from '../runner/workspace';
 import { isSafePublicUrl, sanitizeForApi } from '../runner/web';
 import { validateBranchName, extractGitHubRepoUrl } from '../runner/git';
-import { resolveModelApiKey, maskApiKeyForClient } from '../models';
+import { resolveModelApiKey, maskApiKeyForClient, saveModels, getModels } from '../models';
+import { encryptSecret, decryptSecret, isEncryptedSecret, resetSharedDbForTests } from '../db';
 import {
 	registerTaskAbort,
 	abortRunningTask,
@@ -457,5 +458,57 @@ describe('Cloud AI Token Quota Tracker (OpenAI / Claude / Gemini)', () => {
 		expect(getContextRemainingInfo('Gemini 2.5 Pro', 200000)?.remainingPercent).toBe(80);
 		expect(getContextRemainingInfo('DeepSeek R1 (14b GPU)', 60000)).toBeNull();
 		expect(getContextRemainingInfo('KMITL GPU (qwen2.5-coder)', 60000)).toBeNull();
+	});
+});
+
+describe('Unified SQLite Store & AES-256-GCM API Key Encryption', () => {
+	let tmpDir: string;
+	let origHist: string | undefined;
+	let origModels: string | undefined;
+
+	beforeEach(() => {
+		tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-unified-sqlite-'));
+		origHist = process.env.HISTORY_FILE;
+		origModels = process.env.MODELS_FILE;
+		process.env.HISTORY_FILE = path.join(tmpDir, 'tasks_history.json');
+		process.env.MODELS_FILE = path.join(tmpDir, 'models.json');
+		resetSharedDbForTests();
+	});
+
+	afterEach(() => {
+		resetSharedDbForTests();
+		if (origHist === undefined) delete process.env.HISTORY_FILE;
+		else process.env.HISTORY_FILE = origHist;
+		if (origModels === undefined) delete process.env.MODELS_FILE;
+		else process.env.MODELS_FILE = origModels;
+		fs.rmSync(tmpDir, { recursive: true, force: true });
+	});
+
+	it('encrypts raw API keys with AES-256-GCM in SQLite while preserving env: references', () => {
+		const rawKey = 'sk-ant-api03-super-secret-value-12345';
+		const enc = encryptSecret(rawKey);
+		expect(isEncryptedSecret(enc)).toBe(true);
+		expect(enc).not.toContain(rawKey);
+		expect(decryptSecret(enc)).toBe(rawKey);
+		expect(encryptSecret('env:ANTHROPIC_API_KEY')).toBe('env:ANTHROPIC_API_KEY');
+
+		saveModels([
+			{
+				id: 'claude-custom',
+				name: 'Claude 3.7 Sonnet',
+				type: 'anthropic',
+				apiKey: rawKey,
+				modelId: 'claude-3-7-sonnet-latest',
+				active: true,
+				inConsensus: false
+			}
+		]);
+
+		const loaded = getModels();
+		expect(loaded.length).toBe(1);
+		expect(isEncryptedSecret(loaded[0].apiKey)).toBe(true);
+		expect(loaded[0].apiKey).not.toContain(rawKey);
+		expect(resolveModelApiKey(loaded[0].apiKey)).toBe(rawKey);
+		expect(maskApiKeyForClient(loaded[0].apiKey)).toBe('sk-...2345');
 	});
 });

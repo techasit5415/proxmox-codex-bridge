@@ -2,6 +2,7 @@ import fs from 'fs';
 import path from 'path';
 import { envConfig } from './env';
 import { searchHistory } from './history';
+import { getSharedSqliteDb } from './db';
 
 export type CloudProviderKey = 'openai' | 'claude' | 'gemini';
 
@@ -69,7 +70,49 @@ function getQuotaStatePath(): string {
 	}
 }
 
+let migratedQuotaJson = false;
+
 function loadPersistedState(): PersistedQuotaState {
+	const db = getSharedSqliteDb();
+	if (db) {
+		try {
+			const budgetRows = db.prepare('SELECT provider, daily_budget_tokens FROM quota_budgets').all();
+			const headerRows = db.prepare('SELECT * FROM quota_headers').all();
+
+			if (budgetRows.length === 0 && headerRows.length === 0 && !migratedQuotaJson) {
+				migratedQuotaJson = true;
+				const legacyFile = getQuotaStatePath();
+				if (fs.existsSync(legacyFile)) {
+					const parsed = JSON.parse(fs.readFileSync(legacyFile, 'utf8'));
+					const migrated: PersistedQuotaState = {
+						budgets: { ...DEFAULT_BUDGETS, ...(parsed?.budgets || {}) },
+						headers: parsed?.headers || {}
+					};
+					savePersistedState(migrated);
+					return migrated;
+				}
+			}
+
+			const budgets: Record<CloudProviderKey, number> = { ...DEFAULT_BUDGETS };
+			for (const r of budgetRows) {
+				const k = r.provider as CloudProviderKey;
+				if (k in budgets) budgets[k] = Number(r.daily_budget_tokens);
+			}
+			const headers: Partial<Record<CloudProviderKey, StoredHeaderLimit>> = {};
+			for (const r of headerRows) {
+				const k = r.provider as CloudProviderKey;
+				headers[k] = {
+					remainingTokens: Number(r.remaining_tokens),
+					limitTokens: Number(r.limit_tokens),
+					remainingPercent: Number(r.remaining_percent),
+					resetsAt: r.resets_at || undefined,
+					updatedAt: Number(r.updated_at)
+				};
+			}
+			return { budgets, headers };
+		} catch {}
+	}
+
 	const file = getQuotaStatePath();
 	try {
 		if (fs.existsSync(file)) {
@@ -84,6 +127,42 @@ function loadPersistedState(): PersistedQuotaState {
 }
 
 function savePersistedState(state: PersistedQuotaState): void {
+	const db = getSharedSqliteDb();
+	if (db) {
+		try {
+			const now = Date.now();
+			db.exec('BEGIN');
+			const bStmt = db.prepare(`
+				INSERT INTO quota_budgets (provider, daily_budget_tokens, updated_at)
+				VALUES (?, ?, ?)
+				ON CONFLICT(provider) DO UPDATE SET daily_budget_tokens = excluded.daily_budget_tokens, updated_at = excluded.updated_at
+			`);
+			for (const [k, v] of Object.entries(state.budgets)) {
+				bStmt.run(k, v, now);
+			}
+			const hStmt = db.prepare(`
+				INSERT INTO quota_headers (provider, remaining_tokens, limit_tokens, remaining_percent, resets_at, updated_at)
+				VALUES (?, ?, ?, ?, ?, ?)
+				ON CONFLICT(provider) DO UPDATE SET
+					remaining_tokens = excluded.remaining_tokens,
+					limit_tokens = excluded.limit_tokens,
+					remaining_percent = excluded.remaining_percent,
+					resets_at = excluded.resets_at,
+					updated_at = excluded.updated_at
+			`);
+			for (const [k, h] of Object.entries(state.headers)) {
+				if (!h) continue;
+				hStmt.run(k, h.remainingTokens, h.limitTokens, h.remainingPercent, h.resetsAt ?? null, h.updatedAt);
+			}
+			db.exec('COMMIT');
+			return;
+		} catch {
+			try {
+				db.exec('ROLLBACK');
+			} catch {}
+		}
+	}
+
 	const file = getQuotaStatePath();
 	try {
 		fs.mkdirSync(path.dirname(file), { recursive: true });

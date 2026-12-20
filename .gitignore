@@ -12,3 +12,5 @@ __pycache__/
 .env.*
 !.env.example
 pc-agent/agent.log
+bridge-master.key
+pc-agent-token.txt

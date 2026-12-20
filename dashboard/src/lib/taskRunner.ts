@@ -1943,11 +1943,13 @@ Do not output git diff markers directly, just output the complete file contents 
 	let thinking = '';
 	let tokens: TokenUsage | undefined;
 
+	const resolvedApiKey = resolveModelApiKey(modelConfig.apiKey);
+
 	if (modelConfig.type === 'anthropic') {
 		const res = await fetch('https://api.anthropic.com/v1/messages', {
 			method: 'POST',
 			headers: {
-				'x-api-key': modelConfig.apiKey || '',
+				'x-api-key': resolvedApiKey,
 				'anthropic-version': '2023-06-01',
 				'content-type': 'application/json'
 			},
@@ -1978,7 +1980,7 @@ Do not output git diff markers directly, just output the complete file contents 
 		const res = await fetch(endpoint, {
 			method: 'POST',
 			headers: {
-				'Authorization': `Bearer ${modelConfig.apiKey || ''}`,
+				'Authorization': `Bearer ${resolvedApiKey}`,
 				'Content-Type': 'application/json'
 			},
 			body: JSON.stringify({
@@ -2002,7 +2004,7 @@ Do not output git diff markers directly, just output the complete file contents 
 	} else if (modelConfig.type === 'ollama') {
 		const endpoint = modelConfig.endpoint || 'http://localhost:11434/api/chat';
 		const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-		if (modelConfig.apiKey) headers['Authorization'] = `Bearer ${modelConfig.apiKey}`;
+		if (resolvedApiKey) headers['Authorization'] = `Bearer ${resolvedApiKey}`;
 		const res = await fetch(endpoint, {
 			method: 'POST',
 			headers,
