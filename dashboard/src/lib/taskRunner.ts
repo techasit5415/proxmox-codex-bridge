@@ -1923,6 +1923,38 @@ function slugifyPrompt(prompt: string): string {
 	return `temp-${clean || 'scratch'}-${id}`;
 }
 
+function collectWorkspaceImages(runDir: string, workspaceName: string, sinceMs: number): string[] {
+	const IMAGE_EXT = /\.(png|jpe?g|webp|gif|svg)$/i;
+	const SKIP_DIRS = new Set(['.git', '.worktrees', 'node_modules', 'attachments', '.svelte-kit', 'dist', 'build', '__pycache__']);
+	const found: Array<{ rel: string; mtime: number }> = [];
+
+	const walk = (dir: string, depth = 0) => {
+		if (depth > 4 || found.length >= 12) return;
+		try {
+			const entries = fs.readdirSync(dir, { withFileTypes: true });
+			for (const entry of entries) {
+				if (found.length >= 12) break;
+				if (entry.isDirectory()) {
+					if (!SKIP_DIRS.has(entry.name)) walk(path.join(dir, entry.name), depth + 1);
+				} else if (entry.isFile() && IMAGE_EXT.test(entry.name)) {
+					const full = path.join(dir, entry.name);
+					const stat = fs.statSync(full);
+					if (stat.mtimeMs >= sinceMs - 1000 && stat.size > 0 && stat.size <= 15 * 1024 * 1024) {
+						const rel = path.relative(runDir, full).replace(/\\/g, '/');
+						found.push({ rel, mtime: stat.mtimeMs });
+					}
+				}
+			}
+		} catch {}
+	};
+
+	walk(runDir);
+	found.sort((a, b) => b.mtime - a.mtime);
+	return found.map(
+		(f) => `/api/workspaces/${encodeURIComponent(workspaceName)}/file?path=${encodeURIComponent(f.rel)}`
+	);
+}
+
 function buildFollowUpPrompt(prompt: string, parentTaskId?: string): string {
 	if (!parentTaskId) return prompt;
 	const chain = getThreadChain(parentTaskId, 5);
@@ -2023,6 +2055,8 @@ async function executeTaskPipelineInner(
 		if (onEvent) await onEvent({ type: 'stage', stage: 'Running Evidence Test Gate...' });
 		const testEvidence = await runTestGate(target);
 		result.testEvidence = testEvidence;
+		const generatedImages = collectWorkspaceImages(target, activeWorkspace, timestamp);
+		if (generatedImages.length > 0) result.generatedImages = generatedImages;
 
 		saveTaskToHistory({
 			id: job.id,
@@ -2038,9 +2072,10 @@ async function executeTaskPipelineInner(
 			testEvidence,
 			parentTaskId: job.parentTaskId,
 			durationMs: Date.now() - timestamp,
+			generatedImages: generatedImages.length > 0 ? generatedImages : undefined,
 			attachments: attachmentSummaryMeta
 		});
-		return { success: true, id: job.id, workspace: activeWorkspace, mode: 'single', ...result, testEvidence, attachments: attachmentSummaryMeta };
+		return { success: true, id: job.id, workspace: activeWorkspace, mode: 'single', ...result, testEvidence, generatedImages: generatedImages.length > 0 ? generatedImages : undefined, attachments: attachmentSummaryMeta };
 	}
 
 	// Dual Mode (Worktrees)
@@ -2360,6 +2395,8 @@ ${mandateRules}`;
 		if (onEvent) await onEvent({ type: 'stage', stage: 'Running Evidence Test Gate...' });
 		const testEvidence = await runTestGate(target);
 		result.testEvidence = testEvidence;
+		const generatedImages = collectWorkspaceImages(target, activeWorkspace, timestamp);
+		if (generatedImages.length > 0) result.generatedImages = generatedImages;
 
 		saveTaskToHistory({
 			id: job.id,
@@ -2375,9 +2412,10 @@ ${mandateRules}`;
 			testEvidence,
 			parentTaskId: job.parentTaskId,
 			durationMs: Date.now() - timestamp,
+			generatedImages: generatedImages.length > 0 ? generatedImages : undefined,
 			attachments: attachmentSummaryMeta
 		});
-		return { success: true, id: job.id, workspace: activeWorkspace, mode: 'single', ...result, testEvidence, attachments: attachmentSummaryMeta };
+		return { success: true, id: job.id, workspace: activeWorkspace, mode: 'single', ...result, testEvidence, generatedImages: generatedImages.length > 0 ? generatedImages : undefined, attachments: attachmentSummaryMeta };
 	}
 
 	// Default: Codex Only
@@ -2397,6 +2435,8 @@ ${mandateRules}`;
 	if (onEvent) await onEvent({ type: 'stage', stage: 'Running Evidence Test Gate...' });
 	const testEvidence = await runTestGate(target);
 	result.testEvidence = testEvidence;
+	const generatedImages = collectWorkspaceImages(target, activeWorkspace, timestamp);
+	if (generatedImages.length > 0) result.generatedImages = generatedImages;
 
 	saveTaskToHistory({
 		id: job.id,
@@ -2413,8 +2453,9 @@ ${mandateRules}`;
 		testEvidence,
 		parentTaskId: job.parentTaskId,
 		durationMs: Date.now() - timestamp,
+		generatedImages: generatedImages.length > 0 ? generatedImages : undefined,
 		attachments: attachmentSummaryMeta
 	});
 
-	return { success: true, id: job.id, workspace: activeWorkspace, mode: 'single', ...result, testEvidence, attachments: attachmentSummaryMeta };
+	return { success: true, id: job.id, workspace: activeWorkspace, mode: 'single', ...result, testEvidence, generatedImages: generatedImages.length > 0 ? generatedImages : undefined, attachments: attachmentSummaryMeta };
 }

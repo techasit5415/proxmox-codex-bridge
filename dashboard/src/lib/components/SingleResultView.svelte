@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { ChevronRight } from 'lucide-svelte';
+	import { ChevronRight, Download, ExternalLink, Image as ImageIcon } from 'lucide-svelte';
 	import type { TaskResult } from '../types';
 	import { fmtTokenBadge, extractThoughtAndBody } from '../types';
 	import ChainOfThought from './ChainOfThought.svelte';
@@ -64,6 +64,52 @@
 			<MarkdownRenderer content={result.answer || parsed.body} />
 		{:else}
 			<div class="text-slate-400 italic py-2 text-xs">No response body recorded.</div>
+		{/if}
+
+		{#if result.generatedImages && result.generatedImages.length > 0}
+			<div class="mt-3 pt-3.5 border-t border-slate-100 space-y-2.5">
+				<div class="flex items-center gap-1.5 text-xs font-semibold text-slate-700">
+					<ImageIcon class="size-3.5 text-indigo-600" />
+					<span>ภาพที่สร้างขึ้น ({result.generatedImages.length})</span>
+				</div>
+				<div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+					{#each result.generatedImages as imgUrl (imgUrl)}
+						{@const fileName = decodeURIComponent((imgUrl.split('path=')[1] || imgUrl.split('/').pop() || 'image')).split('/').pop()}
+						<div class="rounded-xl border border-slate-200 bg-slate-50/70 overflow-hidden flex flex-col">
+							<a href={imgUrl} target="_blank" rel="noreferrer" class="block bg-white p-2 flex items-center justify-center">
+								<img
+									src={imgUrl}
+									alt={fileName}
+									loading="lazy"
+									class="max-h-72 w-auto rounded-lg object-contain"
+								/>
+							</a>
+							<div class="px-3 py-2 border-t border-slate-200/70 flex items-center justify-between gap-2 text-[11px]">
+								<span class="font-mono text-slate-600 truncate" title={fileName}>{fileName}</span>
+								<div class="flex items-center gap-1.5 shrink-0">
+									<a
+										href={imgUrl}
+										target="_blank"
+										rel="noreferrer"
+										class="p-1 rounded-md hover:bg-slate-200/70 text-slate-500 hover:text-slate-800"
+										title="เปิดภาพเต็ม"
+									>
+										<ExternalLink class="size-3" />
+									</a>
+									<a
+										href={imgUrl}
+										download={fileName}
+										class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-900 hover:bg-slate-800 text-white font-medium"
+									>
+										<Download class="size-3" />
+										<span>โหลด</span>
+									</a>
+								</div>
+							</div>
+						</div>
+					{/each}
+				</div>
+			</div>
 		{/if}
 	</div>
 

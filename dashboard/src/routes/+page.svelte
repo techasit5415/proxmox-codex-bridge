@@ -303,7 +303,9 @@
 				status: fullItem.status,
 				diff: fullItem.diff || '',
 				logs: fullItem.logs || '',
-				tokens: fullItem.tokens
+				answer: fullItem.answer,
+				tokens: fullItem.tokens,
+				generatedImages: fullItem.generatedImages
 			};
 			dualCodex = null;
 			dualDeepSeek = null;

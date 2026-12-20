@@ -64,6 +64,7 @@ export interface TaskResult {
 	answer?: string;
 	tokens?: TokenUsage;
 	testEvidence?: TestEvidence;
+	generatedImages?: string[];
 }
 
 export interface ConsensusData {
@@ -136,6 +137,7 @@ export interface TaskRecord {
 	jobStatus?: TaskJobStatus;
 	parentTaskId?: string;
 	durationMs?: number;
+	generatedImages?: string[];
 	attachments?: Array<{ name: string; size: number; mimeType?: string }>;
 }
 

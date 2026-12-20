@@ -700,6 +700,7 @@ export function saveTaskToHistory(
 		parentTaskId: task.parentTaskId,
 		durationMs: task.durationMs,
 		jobStatus: task.jobStatus,
+		generatedImages: task.generatedImages,
 		attachments: task.attachments
 	};
 

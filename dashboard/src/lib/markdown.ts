@@ -25,6 +25,14 @@ function renderInline(text: string): string {
 
 	out = escapeHtml(out);
 
+	// Safe Markdown images ![alt](url) — allow https/http or local workspace /api/workspaces/... URLs
+	out = out.replace(
+		/!\[([^\]]*)\]\(((?:https?:\/\/|\/api\/workspaces\/)[^\s)]+)\)/g,
+		(_, alt, url) => {
+			return `<figure class="my-3"><img src="${url}" alt="${alt}" loading="lazy" class="max-w-full max-h-[480px] rounded-xl border border-slate-200 shadow-xs bg-slate-50 object-contain" />${alt ? `<figcaption class="text-xs text-slate-400 mt-1">${alt}</figcaption>` : ''}</figure>`;
+		}
+	);
+
 	// Safe Markdown links [label](https://...)
 	out = out.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+|mailto:[^\s)]+)\)/g, (_, label, url) => {
 		return `<a href="${url}" target="_blank" rel="noopener noreferrer" class="text-indigo-600 hover:text-indigo-800 underline underline-offset-2 font-medium">${label}</a>`;
