@@ -332,8 +332,25 @@ function extractImagesFromCodexEvent(event: any, runDir: string, savedFiles: str
 				saveBase64(node.replace(/\s+/g, ''));
 				return;
 			}
-			if (node.startsWith('/') && /\.(png|jpe?g|webp|gif|svg)$/i.test(node) && node.length < 400) {
-				copyLocalImg(node);
+			// Extract any absolute image file paths embedded inside command or aggregated_output (e.g. /tmp/cat.png)
+			const absMatches = node.match(/(?:\/[a-zA-Z0-9._\-\/]+?\.(?:png|jpe?g|webp|gif|svg))/gi);
+			if (absMatches) {
+				for (const m of absMatches.slice(0, 6)) {
+					copyLocalImg(m);
+				}
+			}
+			// Also extract any relative image filenames mentioned in command/output that exist inside runDir
+			const relMatches = node.match(/(?:^|[\s"'`=])([a-zA-Z0-9._\-\/]+?\.(?:png|jpe?g|webp|gif|svg))/gi);
+			if (relMatches) {
+				for (const raw of relMatches.slice(0, 6)) {
+					const rel = raw.replace(/^[\s"'`=]+/, '');
+					if (!rel.startsWith('/')) {
+						const candidate = path.resolve(runDir, rel);
+						if (candidate.startsWith(path.resolve(runDir))) {
+							copyLocalImg(candidate);
+						}
+					}
+				}
 			}
 			return;
 		}
@@ -410,6 +427,10 @@ async function execMeteredCodex(
 			extractImagesFromCodexEvent(event, runDir, extractedImages);
 			if (event.type === 'item.completed' && event.item?.type === 'agent_message') {
 				answer = event.item.text || answer;
+			} else if (event.type === 'item.completed' && event.item?.type === 'command_execution') {
+				const cmd = String(event.item.command || '').slice(0, 160);
+				const out = String(event.item.aggregated_output || '').trim().slice(0, 220);
+				eventSummaryLines.push(`[codex:cmd] ${cmd}${out ? ` => ${out}` : ''}`);
 			} else if (event.type === 'item.completed' && event.item?.type && event.item.type !== 'reasoning') {
 				eventSummaryLines.push(`[codex:${event.item.type}] keys=${Object.keys(event.item).join(',')}`);
 			}
@@ -1550,7 +1571,7 @@ User Question:
 ${question}`;
 		}
 	} else if (repoAvailable) {
-		effectivePrompt = `[Workspace Note: The target repository files and any uploaded attachments (\`attachments/\`) are already present in your working directory (${runDir}). Do NOT clone into /tmp. After making code edits, run the project's typecheck/test command if available to verify your changes.]${attachmentBlock}\n\n${question}`;
+		effectivePrompt = `[Workspace Note: The target repository files and any uploaded attachments (\`attachments/\`) are already present in your working directory (${runDir}). Do NOT clone into /tmp. If you create any image/chart/SVG file, save it directly inside ${runDir} (not /tmp) so the dashboard displays it. After making code edits, run the project's typecheck/test command if available to verify your changes.]${attachmentBlock}\n\n${question}`;
 	}
 
 	const absImagePaths = imageRelPaths.map(rel => path.join(runDir, rel));
