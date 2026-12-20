@@ -1,0 +1,99 @@
+{
+  "name": "proxmox-codex-bridge",
+  "displayName": "Proxmox Codex Bridge",
+  "description": "Sidebar AI Chat & Multi-Agent Bridge for VS Code (KMITL GPU Models, OpenAI Codex, Dual & Consensus)",
+  "version": "1.11.0",
+  "publisher": "techasit5415",
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "Other",
+    "Programming Languages"
+  ],
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "main": "./out/extension.js",
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "proxmox-bridge-sidebar",
+          "title": "Proxmox Bridge",
+          "icon": "$(hubot)"
+        }
+      ]
+    },
+    "views": {
+      "proxmox-bridge-sidebar": [
+        {
+          "type": "webview",
+          "id": "proxmoxBridge.chatView",
+          "name": "Proxmox AI Chat"
+        }
+      ]
+    },
+    "commands": [
+      {
+        "command": "proxmoxBridge.openSidebar",
+        "title": "Proxmox Bridge: Open Sidebar Chat"
+      },
+      {
+        "command": "proxmoxBridge.sendSelection",
+        "title": "Proxmox Bridge: Send Selection to AI"
+      },
+      {
+        "command": "proxmoxBridge.askWorkspace",
+        "title": "Proxmox Bridge: Ask AI in Workspace"
+      },
+      {
+        "command": "proxmoxBridge.checkStatus",
+        "title": "Proxmox Bridge: Check Server & Queue Status"
+      }
+    ],
+    "menus": {
+      "editor/context": [
+        {
+          "when": "editorHasSelection",
+          "command": "proxmoxBridge.sendSelection",
+          "group": "navigation@1"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "Proxmox Codex Bridge",
+      "properties": {
+        "proxmoxBridge.baseUrl": {
+          "type": "string",
+          "default": "http://192.168.5.159:3000",
+          "description": "Base URL of the Proxmox Codex Bridge dashboard server"
+        },
+        "proxmoxBridge.apiKey": {
+          "type": "string",
+          "default": "",
+          "description": "Optional BRIDGE_API_KEY Bearer Token"
+        },
+        "proxmoxBridge.defaultWorkspace": {
+          "type": "string",
+          "default": "auto-temp",
+          "description": "Default Proxmox workspace name (or 'auto-temp')"
+        },
+        "proxmoxBridge.defaultProvider": {
+          "type": "string",
+          "default": "smart",
+          "description": "Default AI engine. Smart uses Codex for text and Qwen with OCR when an image is attached."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "compile": "tsc -p ./",
+    "watch": "tsc -watch -p ./"
+  },
+  "devDependencies": {
+    "@types/node": "^20.0.0",
+    "@types/vscode": "^1.85.0",
+    "typescript": "^5.5.0"
+  }
+}

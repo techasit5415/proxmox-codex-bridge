@@ -150,10 +150,9 @@
 						<button 
 							onclick={onCleanTempWorkspaces}
 							title="Clean all temporary workspaces"
-							class="text-[10px] px-1.5 py-0.5 rounded bg-zinc-800/60 hover:bg-rose-950/40 text-zinc-400 hover:text-rose-300 border border-zinc-700/40 cursor-pointer flex items-center gap-1 transition-colors"
+							class="p-1 rounded hover:bg-rose-950/50 text-zinc-500 hover:text-rose-400 cursor-pointer transition-colors"
 						>
-							<Trash2 class="size-2.5" strokeWidth={1.5} />
-							<span>Clear</span>
+							<Trash2 class="size-3" strokeWidth={1.5} />
 						</button>
 					{/if}
 				</div>

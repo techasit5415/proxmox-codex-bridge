@@ -131,6 +131,13 @@
 		if (item.mode === 'both' || item.provider?.includes('Dual')) {
 			return { label: 'Compare', class: 'bg-zinc-800 text-indigo-300 border border-zinc-700' };
 		}
+		if (item.provider?.startsWith('KMITL GPU (')) {
+			const modelName = item.provider.slice('KMITL GPU ('.length).replace(/\)$/, '');
+			return { label: modelName, class: 'bg-zinc-800 text-violet-300 border border-zinc-700' };
+		}
+		if (item.provider?.startsWith('kmitl:')) {
+			return { label: item.provider.slice('kmitl:'.length), class: 'bg-zinc-800 text-violet-300 border border-zinc-700' };
+		}
 		if (item.provider?.includes('DeepSeek')) {
 			return { label: 'DeepSeek R1', class: 'bg-zinc-800 text-violet-300 border border-zinc-700' };
 		}
@@ -138,9 +145,11 @@
 	}
 
 	function getActiveJobBadge(provider: string) {
-		const p = (provider || '').toLowerCase();
+		const raw = (provider || '').trim();
+		const p = raw.toLowerCase();
 		if (p.includes('consensus')) return 'Consensus';
 		if (p === 'both' || p.includes('dual')) return 'Compare';
+		if (p.startsWith('kmitl:')) return raw.slice(6);
 		if (p.includes('deepseek')) return 'DeepSeek R1';
 		return 'Codex';
 	}
@@ -317,10 +326,11 @@
 						onSelectTask(item);
 					}
 				}}
+				title={`Workspace: ${formatWorkspaceLabel(item.workspace)} | Tokens: ${fmtTokens(getNetTokens(item.tokens))} net (${fmtTokens(item.tokens?.total_tokens)} total)\n${item.prompt || ''}`}
 			>
-				<div class="flex items-center justify-between font-mono text-[10px]">
-					<div class="flex items-center gap-1 flex-wrap">
-						<span class="px-1.5 py-0.2 rounded font-medium {badge.class}">
+				<div class="flex items-center justify-between gap-1.5 font-mono text-[10px]">
+					<div class="flex items-center gap-1 min-w-0 flex-wrap">
+						<span class="px-1.5 py-0.2 rounded font-medium shrink-0 {badge.class}">
 							{badge.label}
 						</span>
 						{#if item.parentTaskId}
@@ -330,7 +340,7 @@
 						{/if}
 						{#if item.attachments && item.attachments.length > 0}
 							<span
-								class="px-1.5 py-0.2 rounded bg-indigo-950/60 text-indigo-300 border border-indigo-500/40 flex items-center gap-1"
+								class="px-1 py-0.2 rounded bg-indigo-950/60 text-indigo-300 border border-indigo-500/40 flex items-center gap-0.5 shrink-0"
 								title={item.attachments.map(a => a.name).join(', ')}
 							>
 								<Paperclip class="size-2.5" strokeWidth={1.5} />
@@ -338,7 +348,7 @@
 							</span>
 						{/if}
 					</div>
-					<div class="flex items-center gap-1.5">
+					<div class="flex items-center gap-1.5 shrink-0">
 						<span class="text-zinc-500">{formatTime(item.timestamp)}</span>
 						{#if onDeleteTask}
 							<button
@@ -355,7 +365,7 @@
 						{/if}
 					</div>
 				</div>
-				<div class="text-[11px] line-clamp-2 text-zinc-200 font-sans leading-snug">
+				<div class="text-[11px] truncate text-zinc-200 font-sans leading-snug">
 					{item.prompt || '(No prompt)'}
 				</div>
 				<div class="flex items-center justify-between font-mono text-[10px] text-zinc-500 pt-0.5">

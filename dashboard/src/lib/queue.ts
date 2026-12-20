@@ -1,10 +1,13 @@
 import Redis from 'ioredis';
+import { building } from '$app/environment';
 import fs from 'fs';
 import path from 'path';
 import type { TaskJobData, TaskJobStatus, TaskRecord, TaskAttachmentInput, TaskAttachmentMeta } from './types';
 import { executeTaskPipeline } from './taskRunner';
 import { abortRunningTask } from './runner/abortRegistry';
 import { getTaskById } from './history';
+import { sendTaskNotification } from './notifications';
+import { envConfig } from './env';
 
 const REDIS_HOST = process.env.REDIS_HOST || '127.0.0.1';
 const REDIS_PORT = Number(process.env.REDIS_PORT) || 6379;
@@ -20,8 +23,8 @@ const leaseHeartbeats = new Map<string, NodeJS.Timeout>();
 export function getRedisClient(): Redis {
 	if (!redisClient) {
 		redisClient = new Redis({
-			host: REDIS_HOST,
-			port: REDIS_PORT,
+			host: envConfig.redisHost,
+			port: envConfig.redisPort,
 			maxRetriesPerRequest: 3,
 			lazyConnect: false,
 			retryStrategy(times) {
@@ -38,8 +41,8 @@ export function getRedisClient(): Redis {
 export function getRedisSubscriber(): Redis {
 	if (!redisSub) {
 		redisSub = new Redis({
-			host: REDIS_HOST,
-			port: REDIS_PORT,
+			host: envConfig.redisHost,
+			port: envConfig.redisPort,
 			maxRetriesPerRequest: null,
 			lazyConnect: false,
 			retryStrategy(times) {
@@ -60,8 +63,8 @@ export function getRedisSubscriber(): Redis {
 export function getRedisWorkerClient(): Redis {
 	if (!redisWorker) {
 		redisWorker = new Redis({
-			host: REDIS_HOST,
-			port: REDIS_PORT,
+			host: envConfig.redisHost,
+			port: envConfig.redisPort,
 			maxRetriesPerRequest: null,
 			lazyConnect: false,
 			retryStrategy(times) {
@@ -455,7 +458,7 @@ export async function recoverOrphanedTasks() {
 
 // Redis Job Queue Background Worker
 export function startTaskWorker() {
-	if (isWorkerRunning) return;
+	if (building || isWorkerRunning) return;
 	isWorkerRunning = true;
 	console.log('[Redis Job Queue] Dedicated Worker started. Monitoring tasks:queue...');
 
@@ -523,6 +526,7 @@ export function startTaskWorker() {
 						result,
 						testEvidence: result.testEvidence
 					});
+					sendTaskNotification(job, 'completed').catch(() => {});
 					console.log(`[Redis Job Queue] Task ${taskId} successfully completed.`);
 				} catch (taskErr: any) {
 					const isCancelled = /cancelled by user/i.test(taskErr?.message || '');
@@ -543,6 +547,7 @@ export function startTaskWorker() {
 						status: finalStatus,
 						error: taskErr.message
 					});
+					sendTaskNotification(job, 'failed', taskErr.message).catch(() => {});
 				} finally {
 					// Stop Heartbeat renewal and release Workspace Lease
 					stopLeaseHeartbeat(taskId);

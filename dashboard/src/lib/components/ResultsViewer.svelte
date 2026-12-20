@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { Brain, Search, Copy, Check, FileCode, Download, ShieldCheck, ShieldAlert, Sparkles, Globe, Layers, Code, Clock, ArrowRight, CornerDownRight, RotateCcw } from 'lucide-svelte';
+	import { Brain, Search, Copy, Check, FileCode, Download, ShieldCheck, ShieldAlert, Sparkles, Globe, Layers, Code, Clock, ArrowRight, Send, MessageSquarePlus, CornerDownRight, RotateCcw } from 'lucide-svelte';
 	import type { TaskResult, WorkspaceDetails, ConsensusData, TestEvidence, TaskRecord, ProviderMode, TaskBadgeType, ResultsActiveTab } from '../types';
 	import { fmtTokens, getNetTokens } from '../types';
 	import DualCompareView from './DualCompareView.svelte';
@@ -18,10 +18,12 @@
 		taskBadge: string;
 		taskBadgeType: TaskBadgeType;
 		recentHistory?: TaskRecord[];
+		isExecuting?: boolean;
 		canFollowUp?: boolean;
 		onApplyStarter?: (starterPrompt: string, starterProvider: ProviderMode) => void;
 		onSelectHistoryTask?: (item: TaskRecord) => void;
-		onFollowUp?: () => void;
+		onFollowUp?: (message: string) => void;
+		onStartFollowUpThread?: () => void;
 		onRetry?: () => void;
 		onGitUpdated?: () => void;
 	}
@@ -37,13 +39,24 @@
 		taskBadge,
 		taskBadgeType,
 		recentHistory = [],
+		isExecuting = false,
 		canFollowUp = false,
 		onApplyStarter,
 		onSelectHistoryTask,
 		onFollowUp,
+		onStartFollowUpThread,
 		onRetry,
 		onGitUpdated
 	}: Props = $props();
+
+	let followUpInput = $state<string>('');
+
+	function submitFollowUp() {
+		const msg = followUpInput.trim();
+		if (!msg || isExecuting || !onFollowUp) return;
+		followUpInput = '';
+		onFollowUp(msg);
+	}
 
 	let activeTab = $state<ResultsActiveTab>('thoughts');
 	let activeModelView = $state<'split' | 'codex' | 'deepseek'>('split');
@@ -256,10 +269,10 @@
 		</div>
 
 		<div class="flex items-center gap-1.5">
-			{#if hasActiveOutput && canFollowUp && onFollowUp}
+			{#if hasActiveOutput && canFollowUp && onStartFollowUpThread}
 				<button
 					type="button"
-					onclick={onFollowUp}
+					onclick={onStartFollowUpThread}
 					class="tactile-btn text-[11px] px-2 py-0.5 rounded bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/30 text-sky-300 flex items-center gap-1 font-sans font-medium cursor-pointer"
 					title="ถามต่อจากบริบทของงานนี้ (Multi-turn Follow-up)"
 				>
@@ -392,12 +405,45 @@
 	<div class="p-4 flex-1 overflow-y-auto text-xs font-mono">
 		<!-- THOUGHTS & REASONING TAB -->
 		{#if activeTab === 'thoughts'}
-			{#if consensusResult}
+			{#if isExecuting || taskBadgeType === 'running'}
+				<!-- Live Running Skeleton Loader -->
+				<div class="flex flex-col gap-4 py-2 font-sans animate-pulse">
+					<div class="p-3 rounded-lg bg-zinc-900/70 border border-zinc-800 flex items-center justify-between gap-3">
+						<div class="flex items-center gap-2.5 min-w-0">
+							<span class="size-2.5 rounded-full bg-amber-400 animate-ping shrink-0"></span>
+							<span class="text-xs font-mono text-amber-300 truncate">{taskBadge || 'กำลังประมวลผล...'}</span>
+						</div>
+						<div class="h-4 w-24 rounded bg-zinc-800 shrink-0"></div>
+					</div>
+
+					<!-- Chain of Thought Skeleton -->
+					<div class="p-3.5 rounded-lg border border-violet-900/40 bg-violet-950/20 flex items-center justify-between">
+						<div class="flex items-center gap-2">
+							<div class="h-4 w-4 rounded bg-violet-800/60"></div>
+							<div class="h-3.5 w-44 rounded bg-violet-800/50"></div>
+						</div>
+						<div class="h-3 w-20 rounded bg-violet-900/50"></div>
+					</div>
+
+					<!-- Response Body Skeleton -->
+					<div class="p-4 rounded-lg border border-zinc-800 bg-zinc-900/40 flex flex-col gap-3">
+						<div class="h-3.5 w-36 rounded bg-zinc-800"></div>
+						<div class="space-y-2.5 pt-1">
+							<div class="h-3 w-full rounded bg-zinc-800/80"></div>
+							<div class="h-3 w-11/12 rounded bg-zinc-800/70"></div>
+							<div class="h-3 w-4/5 rounded bg-zinc-800/60"></div>
+							<div class="h-3 w-9/12 rounded bg-zinc-800/50"></div>
+						</div>
+						<div class="h-24 w-full rounded-lg bg-zinc-950/80 border border-zinc-800/80 mt-2"></div>
+					</div>
+				</div>
+			{:else if consensusResult}
 				<ConsensusView consensus={consensusResult} />
 			{:else if dualCodex && dualDeepSeek}
 				<DualCompareView 
 					codex={dualCodex} 
 					deepseek={dualDeepSeek} 
+					workspace={wsDetails?.name || ''}
 					{activeModelView} 
 					onChangeModelView={(v) => (activeModelView = v)} 
 				/>
@@ -409,40 +455,25 @@
 			{:else if terminalLogs}
 				<pre class="text-zinc-300 whitespace-pre-wrap">{terminalLogs}</pre>
 			{:else}
-				<!-- Redesigned Interactive Empty State (Consensus UX) -->
-				<div class="max-w-3xl mx-auto py-4 flex flex-col gap-5 font-sans">
-					<div class="text-center flex flex-col items-center gap-1.5">
-						<div class="w-10 h-10 rounded-full bg-indigo-500/10 border border-indigo-500/30 flex items-center justify-center mb-1">
-							<Sparkles class="w-5 h-5 text-indigo-400" />
+				<!-- Minimal Empty State with Compact Starter Chips -->
+				<div class="max-w-2xl mx-auto py-8 flex flex-col gap-6 font-sans">
+					<div class="text-center flex flex-col items-center gap-2">
+						<div class="w-9 h-9 rounded-full bg-indigo-500/10 border border-indigo-500/30 flex items-center justify-center">
+							<Sparkles class="w-4 h-4 text-indigo-400" />
 						</div>
-						<h2 class="text-base font-bold text-zinc-100">วันนี้อยากให้ช่วยอะไร?</h2>
-						<p class="text-xs text-zinc-400 max-w-lg">
-							คุณกำลังอยู่ในโหมด <strong class="text-cyan-300">{wsDetails?.name ? `โปรเจกต์ ${wsDetails.name}` : 'Auto Temp (ไม่เลือกโปรเจกต์)'}</strong> — พิมพ์คำสั่งด้านบน หรือคลิกเลือกการ์ดตัวอย่างด้านล่างเพื่อเริ่มงานได้ทันที
-						</p>
+						<h2 class="text-sm font-semibold text-zinc-200">วันนี้อยากให้ช่วยอะไร?</h2>
 					</div>
 
-					<!-- Quick Starter Cards -->
-					<div class="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+					<!-- Compact Starter Chips (Description in Hover Tooltip) -->
+					<div class="flex flex-wrap items-center justify-center gap-2.5">
 						{#each quickStarters as starter}
 							<button
 								onclick={() => onApplyStarter && onApplyStarter(starter.prompt, starter.provider)}
-								class="text-left p-3.5 rounded-xl border transition flex flex-col justify-between gap-2 cursor-pointer group {starter.color}"
+								title={`${starter.title}\n${starter.desc}`}
+								class="px-3.5 py-2 rounded-lg border transition flex items-center gap-2 cursor-pointer group text-xs font-medium text-zinc-200 hover:text-white {starter.color}"
 							>
-								<div class="flex flex-col gap-1">
-									<div class="flex items-center justify-between gap-2">
-										<span class="font-bold text-xs text-zinc-100 group-hover:underline">{starter.title}</span>
-										<span class="text-[10px] px-2 py-0.5 rounded-full bg-zinc-950/60 border border-zinc-700/60 font-mono shrink-0">
-											{starter.badge}
-										</span>
-									</div>
-									<p class="text-[11px] text-zinc-300/80 leading-relaxed">
-										{starter.desc}
-									</p>
-								</div>
-								<div class="flex items-center gap-1 text-[11px] font-medium opacity-80 group-hover:opacity-100">
-									<span>คลิกเพื่อใช้เทมเพลตนี้</span>
-									<ArrowRight class="w-3 h-3 transition group-hover:translate-x-0.5" />
-								</div>
+								<Sparkles class="w-3.5 h-3.5 opacity-80 group-hover:opacity-100 shrink-0" />
+								<span>{starter.badge}</span>
 							</button>
 						{/each}
 					</div>
@@ -579,4 +610,28 @@
 			{/if}
 		{/if}
 	</div>
+
+	<!-- Continue Chat / Follow-up Bar -->
+	{#if !(isExecuting || taskBadgeType === 'running') && (singleResult || dualCodex || consensusResult) && onFollowUp}
+		<div class="border-t border-zinc-800/90 bg-zinc-900/60 px-4 py-3 flex items-center gap-2.5 font-sans">
+			<MessageSquarePlus class="size-4 text-indigo-400 shrink-0" strokeWidth={1.5} />
+			<input
+				type="text"
+				bind:value={followUpInput}
+				onkeydown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); submitFollowUp(); } }}
+				disabled={isExecuting}
+				placeholder="ถามต่อหรือสั่งแก้เพิ่มจากผลลัพธ์นี้... (กด Enter เพื่อส่ง)"
+				class="flex-1 bg-zinc-950 border border-zinc-800 focus:border-indigo-500/60 rounded-lg px-3 py-1.5 text-xs text-zinc-100 placeholder:text-zinc-500 focus:outline-none disabled:opacity-50"
+			/>
+			<button
+				type="button"
+				onclick={submitFollowUp}
+				disabled={isExecuting || !followUpInput.trim()}
+				class="h-8 px-3.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:bg-zinc-800 disabled:text-zinc-600 text-white text-xs font-medium transition-colors flex items-center gap-1.5 cursor-pointer shrink-0"
+			>
+				<Send class="size-3" strokeWidth={1.5} />
+				<span>ส่งต่อ</span>
+			</button>
+		</div>
+	{/if}
 </div>

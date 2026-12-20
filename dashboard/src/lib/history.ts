@@ -2,12 +2,30 @@ import fs from 'fs';
 import path from 'path';
 import { createRequire } from 'module';
 import type { TaskRecord, UsageAnalytics } from './types';
+import { envConfig } from './env';
+import { recordTokenMetrics } from './tokenMetrics';
 export type { TaskRecord };
 
 const require = createRequire(import.meta.url);
 
-const DEFAULT_BASE_DIR = fs.existsSync('/opt/agent-bridge') ? '/opt/agent-bridge' : process.cwd();
-const HISTORY_JSON_FILE = path.join(DEFAULT_BASE_DIR, 'tasks_history.json');
+function getDefaultBaseDir(): string {
+	try {
+		return envConfig.bridgeRootDir;
+	} catch {
+		return fs.existsSync('/opt/agent-bridge') ? '/opt/agent-bridge' : process.cwd();
+	}
+}
+
+function getHistoryJsonFile(): string {
+	try {
+		return envConfig.historyFile;
+	} catch {
+		return path.join(getDefaultBaseDir(), 'tasks_history.json');
+	}
+}
+
+const DEFAULT_BASE_DIR = getDefaultBaseDir();
+const HISTORY_JSON_FILE = getHistoryJsonFile();
 const SESSIONS_BASE = '/root/.codex/sessions';
 
 export interface HistoryQueryOptions {
@@ -623,6 +641,7 @@ export function saveTaskToHistory(
 		status: task.status || 'Clean',
 		diff: task.diff || '',
 		logs: task.logs || '',
+		answer: task.answer,
 		tokens: task.tokens,
 		mode: task.mode || 'single',
 		codex: task.codex,
@@ -638,6 +657,9 @@ export function saveTaskToHistory(
 	const db = initSqliteDb();
 	if (db) {
 		upsertTaskInDb(db, record);
+		if (process.env.BRIDGE_DB_PATH !== ':memory:') {
+			try { recordTokenMetrics(record); } catch {}
+		}
 		return record;
 	}
 
@@ -645,6 +667,9 @@ export function saveTaskToHistory(
 	history.unshift(record);
 	if (history.length > 500) history.length = 500;
 	saveJsonHistory(history);
+	if (process.env.BRIDGE_DB_PATH !== ':memory:') {
+		try { recordTokenMetrics(record); } catch {}
+	}
 	return record;
 }
 
@@ -693,7 +718,7 @@ export function scanAndSyncCodexSessions(): TaskRecord[] {
 			const stat = fs.statSync(file);
 			const lines = fs.readFileSync(file, 'utf8').split('\n');
 
-			let cwd = '/opt/agent-bridge/workspaces/Android-Tv';
+			let cwd = envConfig.workspacesDir;
 			let prompt = '';
 			let reply = '';
 			let tokens = { total_tokens: 0, input_tokens: 0, cached_input_tokens: 0, output_tokens: 0 };
@@ -761,7 +786,7 @@ export function scanAndSyncCodexSessions(): TaskRecord[] {
 				timestamp: fileTimestamp,
 				date: new Date(fileTimestamp).toISOString(),
 				workspace: wsName,
-				provider: 'Codex (gpt-6.1-sol)',
+				provider: (() => { try { return envConfig.codexModelLabel; } catch { return 'Codex (gpt-6.1-sol)'; } })(),
 				prompt,
 				branch: 'main',
 				status: reply ? 'Completed' : 'Archived session',

@@ -28,6 +28,7 @@
 	import LiveStreamPanel from '../lib/components/LiveStreamPanel.svelte';
 	import FollowUpBanner from '../lib/components/FollowUpBanner.svelte';
 	import ToastStack from '../lib/components/ToastStack.svelte';
+	import MetricsModal from '../lib/components/MetricsModal.svelte';
 	import { toast } from '../lib/toast.svelte';
 
 	let { data }: { data: PageData } = $props();
@@ -41,6 +42,8 @@
 	let showSettingsModal = $state<boolean>(false);
 	let showQueueModal = $state<boolean>(false);
 	let showAnalyticsModal = $state<boolean>(false);
+	let showMetricsModal = $state<boolean>(false);
+	let showQuickCommand = $state<boolean>(false);
 	let currentEventSource: EventSource | null = null;
 
 	// Live streaming & follow-up state
@@ -157,6 +160,25 @@
 		selectedTaskId = null;
 		prompt = starterPrompt;
 		provider = starterProvider;
+	}
+
+	async function handleFollowUp(followUpMessage: string) {
+		const prevReply =
+			consensusResult?.finalSolution?.logs ||
+			singleResult?.logs ||
+			dualDeepSeek?.logs ||
+			dualCodex?.logs ||
+			'';
+		const cleanPrevReply = prevReply.replace(/<think>[\s\S]*?<\/think>/gi, '').trim().slice(0, 2800);
+		const prevPrompt = (prompt || '').trim().slice(0, 600);
+
+		const contextualPrompt = prevPrompt || cleanPrevReply
+			? `[Previous Turn]\nUser: ${prevPrompt}\nAssistant: ${cleanPrevReply}\n\n[Follow-up Request]\n${followUpMessage}`
+			: followUpMessage;
+
+		prompt = contextualPrompt;
+		selectedTaskId = null;
+		await executeTask();
 	}
 
 	async function fetchHistory(autoSelectLatest = false, searchOverride?: string) {
@@ -677,12 +699,13 @@
 		onOpenSettings={() => (showSettingsModal = true)}
 		onOpenQueue={() => (showQueueModal = true)}
 		onOpenAnalytics={() => (showAnalyticsModal = true)}
+		onOpenMetrics={() => (showMetricsModal = true)}
 	/>
 
 	<!-- Main Workspace Grid -->
-	<div class="flex-1 max-w-7xl w-full mx-auto p-4 sm:p-5 flex flex-col lg:flex-row gap-5">
-		<!-- Left Sidebar -->
-		<aside class="w-full lg:w-72 flex flex-col gap-3.5 shrink-0">
+	<div class="flex-1 max-w-7xl w-full mx-auto p-4 sm:p-6 flex flex-col lg:flex-row gap-6">
+		<!-- Left Sidebar (locked 272px for wider workspace) -->
+		<aside class="w-full lg:w-[272px] flex flex-col gap-4 shrink-0">
 			<WorkspaceSidebar 
 				{workspaces} 
 				{activeWs} 
@@ -708,16 +731,10 @@
 				onServerSearch={handleServerSearch}
 				onDeleteTask={handleDeleteHistoryTask}
 			/>
-
-			<QuickCommand 
-				activeWs={activeWs === 'all' || activeWs === 'auto-temp' ? (workspaces.find(w => !w.startsWith('temp-')) || 'demo-project') : activeWs} 
-				onRunCommand={runTerminalCommand} 
-				isRunning={isRunningCmd} 
-			/>
 		</aside>
 
 		<!-- Main Content Area -->
-		<main class="flex-1 flex flex-col gap-4 min-w-0">
+		<main class="flex-1 flex flex-col gap-5 min-w-0">
 			{#if followUpParent}
 				<FollowUpBanner
 					parentTaskId={followUpParent.id}
@@ -725,7 +742,6 @@
 					onClear={() => (followUpParent = null)}
 				/>
 			{/if}
-
 			<TaskInput 
 				bind:prompt 
 				bind:branch 
@@ -736,10 +752,20 @@
 				{models}
 				{selectedTaskId} 
 				{isExecuting} 
+				{showQuickCommand}
+				onToggleQuickCommand={() => (showQuickCommand = !showQuickCommand)}
 				onExecute={executeTask} 
 				onClearSelected={clearSelectedTask}
 				onSelectWorkspace={selectWorkspace}
 			/>
+
+			{#if showQuickCommand}
+				<QuickCommand
+					activeWs={activeWs === 'all' || activeWs === 'auto-temp' ? (workspaces.find(w => !w.startsWith('temp-')) || 'demo-project') : activeWs}
+					onRunCommand={runTerminalCommand}
+					isRunning={isRunningCmd}
+				/>
+			{/if}
 
 			{#if isExecuting}
 				<LiveStreamPanel
@@ -765,10 +791,12 @@
 				{taskBadgeType}
 				recentHistory={history}
 				{activeWs}
+				{isExecuting}
 				canFollowUp={Boolean(selectedTaskId)}
 				onApplyStarter={handleApplyStarter}
 				onSelectHistoryTask={selectHistoryTask}
-				onFollowUp={handleStartFollowUp}
+				onFollowUp={handleFollowUp}
+				onStartFollowUpThread={handleStartFollowUp}
 				onRetry={handleRetryCurrentTask}
 				onGitUpdated={() => activeWs && activeWs !== 'all' && activeWs !== 'auto-temp' && fetchWorkspaceDetails(activeWs)}
 			/>
@@ -806,6 +834,13 @@
 	<AnalyticsModal
 		show={showAnalyticsModal}
 		onClose={() => (showAnalyticsModal = false)}
+	/>
+
+	<!-- Analytics & Workspace Git Ops Modal -->
+	<MetricsModal
+		isOpen={showMetricsModal}
+		selectedWorkspace={activeWs === 'all' || activeWs === 'auto-temp' ? '' : activeWs}
+		onClose={() => (showMetricsModal = false)}
 	/>
 
 	<!-- Tactile Toast Notification Stack -->
