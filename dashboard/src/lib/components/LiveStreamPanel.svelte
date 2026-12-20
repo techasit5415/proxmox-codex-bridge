@@ -27,12 +27,26 @@
 
 	let now = $state(Date.now());
 	let showThinking = $state(true);
+	let thinkingBoxEl = $state<HTMLDivElement | null>(null);
+	let contentBoxEl = $state<HTMLPreElement | null>(null);
 
 	$effect(() => {
 		const timer = setInterval(() => {
 			now = Date.now();
 		}, 1000);
 		return () => clearInterval(timer);
+	});
+
+	$effect(() => {
+		if (thinkingStream && thinkingBoxEl) {
+			thinkingBoxEl.scrollTop = thinkingBoxEl.scrollHeight;
+		}
+	});
+
+	$effect(() => {
+		if (contentStream && contentBoxEl) {
+			contentBoxEl.scrollTop = contentBoxEl.scrollHeight;
+		}
 	});
 
 	let elapsedText = $derived.by(() => {
@@ -97,8 +111,12 @@
 					<span class="text-[11px] text-violet-600">{showThinking ? 'Hide' : 'Show'}</span>
 				</button>
 				{#if showThinking}
-					<div transition:slide={{ duration: 160 }} class="px-3.5 pb-3 text-[11.5px] font-mono text-violet-950/80 whitespace-pre-wrap leading-relaxed max-h-36 overflow-y-auto">
-						{thinkingStream.slice(-1800)}<span class="inline-block w-1.5 h-3.5 bg-violet-500 align-middle ml-0.5 animate-cursor-blink"></span>
+					<div
+						bind:this={thinkingBoxEl}
+						transition:slide={{ duration: 160 }}
+						class="px-3.5 pb-3 text-[11.5px] font-mono text-violet-950/80 whitespace-pre-wrap leading-relaxed max-h-52 overflow-y-auto"
+					>
+						{thinkingStream.slice(-3600)}<span class="inline-block w-1.5 h-3.5 bg-violet-500 align-middle ml-0.5 animate-cursor-blink"></span>
 					</div>
 				{/if}
 			</div>
@@ -110,7 +128,10 @@
 					<Terminal class="size-3" />
 					<span>Live Output</span>
 				</div>
-				<pre class="text-xs font-mono text-slate-800 whitespace-pre-wrap leading-relaxed break-words">{contentStream.slice(-2600)}<span class="inline-block w-1.5 h-3.5 bg-emerald-600 align-middle ml-0.5 animate-cursor-blink"></span></pre>
+				<pre
+					bind:this={contentBoxEl}
+					class="text-xs font-mono text-slate-800 whitespace-pre-wrap leading-relaxed break-words max-h-60 overflow-y-auto"
+				>{contentStream.slice(-4000)}<span class="inline-block w-1.5 h-3.5 bg-emerald-600 align-middle ml-0.5 animate-cursor-blink"></span></pre>
 			</div>
 		{:else if !thinkingStream}
 			<div class="space-y-2.5 py-2">

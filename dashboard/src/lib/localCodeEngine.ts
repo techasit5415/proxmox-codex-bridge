@@ -176,16 +176,53 @@ export function applyLocalCodeEdits(runDir: string, replyText: string): ApplyEdi
 				content = content.replace(searchStr, replaceStr);
 				appliedAny = true;
 			} else {
-				// Whitespace-normalized line-based fallback for minor indentation/CRLF differences
+				// 2. CRLF-normalized fallback
 				const normalizedContent = content.replace(/\r\n/g, '\n');
 				const normalizedSearch = searchStr.replace(/\r\n/g, '\n');
+				const normalizedReplace = replaceStr.replace(/\r\n/g, '\n');
 				if (normalizedContent.includes(normalizedSearch)) {
-					content = normalizedContent.replace(normalizedSearch, replaceStr.replace(/\r\n/g, '\n'));
+					content = normalizedContent.replace(normalizedSearch, normalizedReplace);
 					appliedAny = true;
 				} else {
-					patchErrors.push(
-						`Patch SEARCH block not found in "${target.relPath}". First line of SEARCH was: "${searchStr.split(/\r?\n/)[0]?.slice(0, 80) || ''}". Read the file again with [TOOL:READ_FILE] ${target.relPath} and match exact lines.`
-					);
+					// 3. Indentation-tolerant contiguous line matcher (for minor tab/space drift from local LLMs)
+					const contentLines = normalizedContent.split('\n');
+					const searchLines = normalizedSearch.split('\n');
+					while (searchLines.length > 0 && searchLines[searchLines.length - 1].trim() === '') searchLines.pop();
+					let matchIdx = -1;
+					if (searchLines.length > 0) {
+						for (let i = 0; i <= contentLines.length - searchLines.length; i++) {
+							let allMatch = true;
+							for (let j = 0; j < searchLines.length; j++) {
+								if (contentLines[i + j].trim() !== searchLines[j].trim()) {
+									allMatch = false;
+									break;
+								}
+							}
+							if (allMatch) {
+								matchIdx = i;
+								break;
+							}
+						}
+					}
+
+					if (matchIdx !== -1) {
+						const origIndent = contentLines[matchIdx].match(/^(\s*)/)?.[1] || '';
+						const searchIndent = searchLines[0].match(/^(\s*)/)?.[1] || '';
+						const replaceLines = normalizedReplace.split('\n').map((line) => {
+							if (!line.trim()) return '';
+							if (searchIndent && line.startsWith(searchIndent)) {
+								return origIndent + line.slice(searchIndent.length);
+							}
+							return origIndent && !/^\s/.test(line) ? origIndent + line : line;
+						});
+						contentLines.splice(matchIdx, searchLines.length, ...replaceLines);
+						content = contentLines.join('\n');
+						appliedAny = true;
+					} else {
+						patchErrors.push(
+							`Patch SEARCH block not found in "${target.relPath}". First line of SEARCH was: "${searchStr.split(/\r?\n/)[0]?.slice(0, 80) || ''}". Read the file again with [TOOL:READ_FILE] ${target.relPath} and match exact lines.`
+						);
+					}
 				}
 			}
 		}
@@ -258,8 +295,8 @@ file:path/to/newfile.ext
 <complete file content here - NEVER use placeholders like // ... rest of code>
 \`\`\`
 
-4. After writing code, you may run [TOOL:RUN_TEST] to verify syntax/tests and fix any errors before giving your final answer.
-5. Do NOT output git diff markers directly. Never invent imports, APIs, or file paths that do not exist.
+4. After writing code, run [TOOL:RUN_TEST] to verify syntax/typecheck/tests and [TOOL:GIT_DIFF] to inspect your own changes before giving your final answer.
+5. Do NOT output raw unified diff markers. Never invent imports, APIs, or file paths that do not exist. Keep edits minimal and idiomatic.
 ${toolInstructions}`;
 }
 

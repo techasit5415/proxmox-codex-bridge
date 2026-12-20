@@ -1,5 +1,8 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import fs from 'fs';
+import os from 'os';
 import path from 'path';
+import { applyLocalCodeEdits } from '../localCodeEngine';
 import { resolveSafeWorkspace, getSanitizedEnv, slugifyPrompt } from '../runner/workspace';
 import { isSafePublicUrl, sanitizeForApi } from '../runner/web';
 import { validateBranchName, extractGitHubRepoUrl } from '../runner/git';
@@ -179,5 +182,25 @@ describe('SQLite FTS5 History Store, Follow-up Threads & Analytics', () => {
 		// Deletion
 		expect(deleteTaskById(t2.id)).toBe(true);
 		expect(getTaskById(t2.id)).toBeNull();
+	});
+});
+
+describe('Local Code Engine Indentation-Tolerant Patching', () => {
+	it('applies surgical patches even when LLM indentation drifts slightly', () => {
+		const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-patch-test-'));
+		try {
+			const filePath = path.join(tmpDir, 'math.ts');
+			fs.writeFileSync(filePath, 'export function add(a: number, b: number) {\n\treturn a - b;\n}\n', 'utf8');
+
+			// Model outputs spaces instead of tab in SEARCH block
+			const reply = `patch:math.ts\n<<<SEARCH\n  return a - b;\n===\n  return a + b;\n>>>REPLACE`;
+			const res = applyLocalCodeEdits(tmpDir, reply);
+
+			expect(res.patchErrors).toEqual([]);
+			expect(res.modifiedFiles).toEqual(['math.ts']);
+			expect(fs.readFileSync(filePath, 'utf8')).toContain('\treturn a + b;');
+		} finally {
+			fs.rmSync(tmpDir, { recursive: true, force: true });
+		}
 	});
 });

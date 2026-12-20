@@ -129,9 +129,17 @@ export function execCodexWithStdin(
 	prompt: string,
 	timeoutMs = 15 * 60 * 1000,
 	imagePaths: string[] = [],
-	jsonEvents = false
+	jsonEvents = false,
+	options?: {
+		signal?: AbortSignal;
+		onStdoutLine?: (line: string) => void;
+	}
 ): Promise<{ stdout: string; stderr: string }> {
 	return new Promise((resolve, reject) => {
+		if (options?.signal?.aborted) {
+			return reject(new Error('Task cancelled by user'));
+		}
+
 		const args = ['exec', '--dangerously-bypass-approvals-and-sandbox', '-C', runDir];
 		if (jsonEvents) args.push('--json');
 		for (const imgPath of imagePaths) {
@@ -154,25 +162,47 @@ export function execCodexWithStdin(
 
 		let stdout = '';
 		let stderr = '';
+		let lineBuf = '';
 		let killed = false;
 		let stdoutTruncated = false;
 		let stderrTruncated = false;
 
-		function killProcessGroup(signal: NodeJS.Signals) {
+		function killProcessGroup(sig: NodeJS.Signals) {
 			if (!child.pid) return;
 			try {
 				if (process.platform !== 'win32') {
-					process.kill(-child.pid, signal);
+					process.kill(-child.pid, sig);
 				} else {
-					child.kill(signal);
+					child.kill(sig);
 				}
 			} catch (e) {
-				try { child.kill(signal); } catch (e2) {}
+				try { child.kill(sig); } catch (e2) {}
 			}
 		}
 
+		const onAbort = () => {
+			if (killed) return;
+			killed = true;
+			clearTimeout(timer);
+			killProcessGroup('SIGTERM');
+			setTimeout(() => {
+				if (!child.killed) killProcessGroup('SIGKILL');
+			}, 2000);
+			reject(new Error('Task cancelled by user'));
+		};
+
+		if (options?.signal) {
+			options.signal.addEventListener('abort', onAbort, { once: true });
+		}
+
+		const cleanup = () => {
+			clearTimeout(timer);
+			if (options?.signal) options.signal.removeEventListener('abort', onAbort);
+		};
+
 		const timer = setTimeout(() => {
 			killed = true;
+			cleanup();
 			killProcessGroup('SIGTERM');
 			setTimeout(() => {
 				if (!child.killed) killProcessGroup('SIGKILL');
@@ -181,11 +211,20 @@ export function execCodexWithStdin(
 		}, timeoutMs);
 
 		child.stdout?.on('data', (d) => {
+			const text = d.toString();
 			if (stdout.length < MAX_OUTPUT_BYTES) {
-				stdout += d.toString();
+				stdout += text;
 			} else if (!stdoutTruncated) {
 				stdoutTruncated = true;
 				stdout += '\n...[stdout truncated: exceeded 10MB limit]';
+			}
+			if (options?.onStdoutLine) {
+				lineBuf += text;
+				const lines = lineBuf.split('\n');
+				lineBuf = lines.pop() || '';
+				for (const line of lines) {
+					if (line.trim()) options.onStdoutLine(line);
+				}
 			}
 		});
 
@@ -199,18 +238,21 @@ export function execCodexWithStdin(
 		});
 
 		child.on('error', (err) => {
-			clearTimeout(timer);
+			cleanup();
 			reject(err);
 		});
 
 		child.on('close', () => {
-			clearTimeout(timer);
+			cleanup();
+			if (options?.onStdoutLine && lineBuf.trim()) {
+				options.onStdoutLine(lineBuf);
+			}
 			if (killed) return;
 			resolve({ stdout, stderr });
 		});
 
 		if (child.stdin) {
-			child.stdin.on('error', () => {}); // Handle EPIPE cleanly
+			child.stdin.on('error', () => {});
 			child.stdin.write(prompt);
 			child.stdin.end();
 		}
@@ -236,8 +278,47 @@ function addRecordedTokens(...parts: Array<TokenUsage | undefined>): TokenUsage 
 	);
 }
 
-async function execMeteredCodex(runDir: string, prompt: string, timeoutMs: number, images: string[] = []) {
-	const { stdout, stderr } = await execCodexWithStdin(runDir, prompt, timeoutMs, images, true);
+async function execMeteredCodex(
+	runDir: string,
+	prompt: string,
+	timeoutMs: number,
+	images: string[] = [],
+	options?: {
+		signal?: AbortSignal;
+		onEvent?: (event: Record<string, any>) => Promise<void>;
+	}
+) {
+	const emit = (ev: Record<string, any>) => {
+		if (options?.onEvent) options.onEvent(ev).catch(() => {});
+	};
+
+	const { stdout, stderr } = await execCodexWithStdin(runDir, prompt, timeoutMs, images, true, {
+		signal: options?.signal,
+		onStdoutLine: options?.onEvent
+			? (line) => {
+					try {
+						const ev = JSON.parse(line);
+						const item = ev.item;
+						if (ev.type === 'item.completed' && item) {
+							if (item.type === 'reasoning' && item.text) {
+								emit({ type: 'token', provider: 'codex', channel: 'thinking', chunk: `${item.text}\n\n` });
+							} else if (item.type === 'command_execution' && item.command) {
+								emit({ type: 'stage', stage: `Codex exec: ${String(item.command).slice(0, 60)}` });
+								emit({ type: 'token', provider: 'codex', channel: 'thinking', chunk: `$ ${item.command}\n` });
+							} else if (item.type === 'file_change' && Array.isArray(item.changes)) {
+								const paths = item.changes.map((c: any) => `${c.kind || 'edit'} ${c.path}`).join(', ');
+								emit({ type: 'token', provider: 'codex', channel: 'thinking', chunk: `[Files] ${paths}\n` });
+							} else if (item.type === 'agent_message' && item.text) {
+								emit({ type: 'token', provider: 'codex', channel: 'content', chunk: `${item.text}\n` });
+							}
+						} else if (ev.type === 'item.started' && item?.type === 'command_execution' && item.command) {
+							emit({ type: 'stage', stage: `Codex running: ${String(item.command).slice(0, 60)}...` });
+						}
+					} catch {}
+				}
+			: undefined
+	});
+
 	let answer = '';
 	const usage: TokenUsage[] = [];
 	for (const line of stdout.split('\n')) {
@@ -353,11 +434,67 @@ export async function runTestGate(targetDir: string): Promise<TestEvidence> {
 						output: (stdout + '\n' + stderr).trim()
 					};
 				}
+				if (pkg.scripts?.check) {
+					const { stdout, stderr } = await execAsync('npm run check', { cwd: targetDir, timeout: 60000, env: safeEnv });
+					return {
+						ran: true,
+						passed: true,
+						testCmd: 'npm run check',
+						type: 'syntax_check',
+						output: (stdout + '\n' + stderr).trim()
+					};
+				}
 			} catch (err: any) {
 				return {
 					ran: true,
 					passed: false,
-					testCmd: 'npm test',
+					testCmd: 'npm test / check',
+					type: 'test_suite',
+					output: (err.stdout || '') + '\n' + (err.stderr || err.message),
+					error: err.message
+				};
+			}
+		}
+
+		// 1b. Rust Cargo.toml
+		if (fs.existsSync(path.join(targetDir, 'Cargo.toml'))) {
+			try {
+				const { stdout, stderr } = await execAsync('cargo check', { cwd: targetDir, timeout: 60000, env: safeEnv });
+				return {
+					ran: true,
+					passed: true,
+					testCmd: 'cargo check',
+					type: 'syntax_check',
+					output: (stdout + '\n' + stderr).trim()
+				};
+			} catch (err: any) {
+				return {
+					ran: true,
+					passed: false,
+					testCmd: 'cargo check',
+					type: 'syntax_check',
+					output: (err.stdout || '') + '\n' + (err.stderr || err.message),
+					error: err.message
+				};
+			}
+		}
+
+		// 1c. Go go.mod
+		if (fs.existsSync(path.join(targetDir, 'go.mod'))) {
+			try {
+				const { stdout, stderr } = await execAsync('go test ./...', { cwd: targetDir, timeout: 60000, env: safeEnv });
+				return {
+					ran: true,
+					passed: true,
+					testCmd: 'go test ./...',
+					type: 'test_suite',
+					output: (stdout + '\n' + stderr).trim()
+				};
+			} catch (err: any) {
+				return {
+					ran: true,
+					passed: false,
+					testCmd: 'go test ./...',
 					type: 'test_suite',
 					output: (err.stdout || '') + '\n' + (err.stderr || err.message),
 					error: err.message
@@ -894,7 +1031,8 @@ export async function callKmitlDeepSeekStream(
 	messages: Array<{ role: string; content: string }>,
 	numCtx = 16384,
 	modelOverride?: string,
-	signal?: AbortSignal
+	signal?: AbortSignal,
+	onToken?: (channel: 'thinking' | 'content', chunk: string) => void
 ): Promise<{
 	thinking: string;
 	reply: string;
@@ -934,12 +1072,75 @@ export async function callKmitlDeepSeekStream(
 	let completionTokens = 0;
 	let cachedTokens = 0;
 	let usageReported = false;
+
+	// Live throttled token emitter with inline <think>...</think> routing
+	let inInlineThink = false;
+	let pendingThinking = '';
+	let pendingContent = '';
+	let flushTimer: NodeJS.Timeout | null = null;
+
+	const flushTokens = () => {
+		if (flushTimer) {
+			clearTimeout(flushTimer);
+			flushTimer = null;
+		}
+		if (!onToken) return;
+		if (pendingThinking) {
+			const t = pendingThinking;
+			pendingThinking = '';
+			onToken('thinking', t);
+		}
+		if (pendingContent) {
+			const c = pendingContent;
+			pendingContent = '';
+			onToken('content', c);
+		}
+	};
+
+	const queueToken = (ch: 'thinking' | 'content', chunk: string) => {
+		if (!onToken || !chunk) return;
+		if (ch === 'thinking') pendingThinking += chunk;
+		else pendingContent += chunk;
+		if (!flushTimer) flushTimer = setTimeout(flushTokens, 80);
+	};
+
 	const consumeLine = (line: string) => {
 		if (!line.trim()) return;
 		try {
 			const json = JSON.parse(line);
-			if (json.message?.thinking) thinking += json.message.thinking;
-			if (json.message?.content) reply += json.message.content;
+			if (json.message?.thinking) {
+				thinking += json.message.thinking;
+				queueToken('thinking', json.message.thinking);
+			}
+			if (json.message?.content) {
+				const chunk: string = json.message.content;
+				reply += chunk;
+				if (onToken) {
+					// Route inline <think>...</think> blocks live into thinking stream
+					let rem = chunk;
+					while (rem.length > 0) {
+						if (!inInlineThink) {
+							const openIdx = rem.indexOf('<think>');
+							if (openIdx === -1) {
+								queueToken('content', rem);
+								break;
+							}
+							if (openIdx > 0) queueToken('content', rem.slice(0, openIdx));
+							inInlineThink = true;
+							rem = rem.slice(openIdx + 7);
+						} else {
+							const closeIdx = rem.indexOf('</think>');
+							if (closeIdx === -1) {
+								queueToken('thinking', rem);
+								break;
+							}
+							if (closeIdx > 0) queueToken('thinking', rem.slice(0, closeIdx));
+							inInlineThink = false;
+							rem = rem.slice(closeIdx + 8);
+						}
+					}
+				}
+			}
 			if (Number.isFinite(json.prompt_eval_count)) promptTokens = json.prompt_eval_count;
 			if (Number.isFinite(json.eval_count)) completionTokens = json.eval_count;
 			if (Number.isFinite(json.prompt_eval_count) && Number.isFinite(json.eval_count)) usageReported = true;
@@ -948,15 +1149,19 @@ export async function callKmitlDeepSeekStream(
 	};
 
 	if (reader) {
-		while (true) {
-			const { done, value } = await reader.read();
-			if (done) break;
-			buffer += decoder.decode(value, { stream: true });
-			const lines = buffer.split('\n');
-			buffer = lines.pop() || '';
-			for (const line of lines) consumeLine(line);
+		try {
+			while (true) {
+				const { done, value } = await reader.read();
+				if (done) break;
+				buffer += decoder.decode(value, { stream: true });
+				const lines = buffer.split('\n');
+				buffer = lines.pop() || '';
+				for (const line of lines) consumeLine(line);
+			}
+			consumeLine(buffer + decoder.decode());
+		} finally {
+			flushTokens();
 		}
-		consumeLine(buffer + decoder.decode());
 	}
 
 	return { thinking, reply, promptTokens, completionTokens, cachedTokens, usageReported };
@@ -1208,7 +1413,11 @@ export async function runCodexTask(
 	cwdOverride?: string,
 	hasClonedRepo = false,
 	attachmentContext = '',
-	imageRelPaths: string[] = []
+	imageRelPaths: string[] = [],
+	options?: {
+		signal?: AbortSignal;
+		onEvent?: (event: Record<string, any>) => Promise<void>;
+	}
 ): Promise<TaskResult> {
 	const runDir = cwdOverride || target;
 	if (!cwdOverride) {
@@ -1254,12 +1463,12 @@ User Question:
 ${question}`;
 		}
 	} else if (repoAvailable) {
-		effectivePrompt = `[Workspace Note: The target repository files and any uploaded attachments (\`attachments/\`) are already present in your working directory (${runDir}). Do NOT clone into /tmp.]${attachmentBlock}\n\n${question}`;
+		effectivePrompt = `[Workspace Note: The target repository files and any uploaded attachments (\`attachments/\`) are already present in your working directory (${runDir}). Do NOT clone into /tmp. After making code edits, run the project's typecheck/test command if available to verify your changes.]${attachmentBlock}\n\n${question}`;
 	}
 
 	const absImagePaths = imageRelPaths.map(rel => path.join(runDir, rel));
 
-	const res = await execMeteredCodex(runDir, effectivePrompt, 15 * 60 * 1000, absImagePaths);
+	const res = await execMeteredCodex(runDir, effectivePrompt, 15 * 60 * 1000, absImagePaths, options);
 	const { stdout: diff } = await execAsync('git diff', { cwd: runDir });
 	const { stdout: status } = await execAsync('git status -s', { cwd: runDir });
 
@@ -1383,7 +1592,17 @@ ${toolInstructions}${languageRule}`
 
 	const runAgentLoop = async (maxTurns: number) => {
 		for (let turn = 0; turn < maxTurns; turn++) {
-			const step = await callKmitlDeepSeekStream(messages, 16384, modelOverride);
+			const step = await callKmitlDeepSeekStream(
+				messages,
+				16384,
+				modelOverride,
+				undefined,
+				onEvent
+					? (channel, chunk) => {
+							onEvent({ type: 'token', provider: modelOverride || 'deepseek', channel, chunk }).catch(() => {});
+						}
+					: undefined
+			);
 			if (step.thinking) {
 				allThinking.push(turn === 0 && allThinking.length === 0 ? step.thinking : `[Turn ${turn + 1} Thinking]\n${step.thinking}`);
 			}
@@ -1393,13 +1612,13 @@ ${toolInstructions}${languageRule}`
 			finalReply = step.reply;
 
 			// Check if DeepSeek invoked any [TOOL:...] commands
-			const toolRegex = /\[TOOL:(GREP_SEARCH|READ_FILE|LIST_FILES|RUN_TEST|WEB_SEARCH|FETCH_URL)\][ \t]*([^\r\n]*)/gi;
+			const toolRegex = /\[TOOL:(GREP_SEARCH|READ_FILE|LIST_FILES|RUN_TEST|GIT_DIFF|WEB_SEARCH|FETCH_URL)\][ \t]*([^\r\n]*)/gi;
 			const toolCalls: Array<{ type: string; arg: string }> = [];
 			let tMatch;
 			while ((tMatch = toolRegex.exec(step.reply)) !== null && toolCalls.length < 4) {
 				const tType = tMatch[1].toUpperCase();
 				const tArg = (tMatch[2] || '').trim();
-				if (tType !== 'LIST_FILES' && tType !== 'RUN_TEST' && !tArg) continue;
+				if (tType !== 'LIST_FILES' && tType !== 'RUN_TEST' && tType !== 'GIT_DIFF' && !tArg) continue;
 				toolCalls.push({ type: tType, arg: tArg || '.' });
 			}
 
@@ -1413,6 +1632,7 @@ ${toolInstructions}${languageRule}`
 			for (const tc of toolCalls) {
 				if (onEvent) {
 					await onEvent({ type: 'stage', stage: `Local AI Tool: ${tc.type} (${tc.arg.slice(0, 45)})...` });
+					onEvent({ type: 'token', provider: modelOverride || 'deepseek', channel: 'thinking', chunk: `\n[Tool] ${tc.type} ${tc.arg}\n` }).catch(() => {});
 				}
 				let resText = '';
 				if (tc.type === 'GREP_SEARCH') {
@@ -1430,6 +1650,13 @@ ${toolInstructions}${languageRule}`
 					resText = ev.ran
 						? `Test Gate (${ev.testCmd}): ${ev.passed ? 'PASSED' : 'FAILED'}\n${(ev.error || ev.output || '').slice(0, 3000)}`
 						: `No automated tests detected (${ev.output || 'skipped'})`;
+				} else if (tc.type === 'GIT_DIFF') {
+					try {
+						const { stdout: gd } = await execAsync('git diff', { cwd: runDir, env: getSanitizedEnv() });
+						resText = gd.trim() ? sanitizeForApi(gd.trim(), 4000) : '(No modified tracked files yet)';
+					} catch {
+						resText = '(git diff unavailable)';
+					}
 				} else if (tc.type === 'WEB_SEARCH') {
 					resText = await searchWebDuckDuckGo(tc.arg, 5);
 				} else if (tc.type === 'FETCH_URL') {
@@ -1852,7 +2079,8 @@ async function executeTaskPipelineInner(
 				codexWorktree.worktreePath,
 				clonedRepo.cloned,
 				processedAtt.attachmentContext,
-				processedAtt.imageRelPaths
+				processedAtt.imageRelPaths,
+				{ signal, onEvent }
 			);
 			deepseekRes = await deepseekPromise;
 		} finally {
@@ -1934,7 +2162,8 @@ async function executeTaskPipelineInner(
 				codexWorktree.worktreePath,
 				clonedRepo.cloned,
 				processedAtt.attachmentContext,
-				processedAtt.imageRelPaths
+				processedAtt.imageRelPaths,
+				{ signal, onEvent }
 			);
 			deepseekProp = await deepseekPromise;
 		} finally {
@@ -2060,7 +2289,8 @@ ${mandateRules}`;
 			undefined,
 			clonedRepo.cloned,
 			'',
-			processedAtt.imageRelPaths
+			processedAtt.imageRelPaths,
+			{ signal, onEvent }
 		);
 
 		if (onEvent) await onEvent({ type: 'stage', stage: 'Stage 4: Automated Evidence Test Gate...' });
@@ -2152,7 +2382,8 @@ ${mandateRules}`;
 		undefined,
 		clonedRepo.cloned,
 		processedAtt.attachmentContext,
-		processedAtt.imageRelPaths
+		processedAtt.imageRelPaths,
+		{ signal, onEvent }
 	);
 
 	if (onEvent) await onEvent({ type: 'stage', stage: 'Running Evidence Test Gate...' });
