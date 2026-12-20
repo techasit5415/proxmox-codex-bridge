@@ -627,6 +627,14 @@ class ProxmoxBridgeSidebarProvider implements vscode.WebviewViewProvider {
     cursor: pointer; font-weight: 600; font-size: 11px;
   }
 
+  .ghost-btn {
+    background: transparent; color: var(--vscode-foreground); opacity: 0.78;
+    border: 1px solid transparent; border-radius: 6px; padding: 3px 6px;
+    cursor: pointer; font-size: 11px; display: inline-flex; align-items: center; gap: 4px;
+  }
+  .ghost-btn svg { width: 13px; height: 13px; flex-shrink: 0; }
+  .ghost-btn:hover { opacity: 1; background: var(--vscode-toolbar-hoverBackground, rgba(128,128,128,0.16)); }
+  .send-circle svg { width: 14px; height: 14px; }
   #slashMenu {
     display: none; position: absolute; bottom: 100%; left: 0; right: 0;
     margin-bottom: 6px;
@@ -649,9 +657,28 @@ class ProxmoxBridgeSidebarProvider implements vscode.WebviewViewProvider {
   <div class="top-strip">
     <span class="top-title">Chat</span>
     <div class="top-actions">
-      <button class="ghost-btn" id="serverBtn" title="สลับ IP / URL ของ Proxmox Bridge">🌐 Server</button>
-      <button class="ghost-btn" id="historyBtn" title="เปิดประวัติแชทจาก Proxmox">🕒 History</button>
-      <button class="ghost-btn" id="clearBtn" title="เริ่มแชทใหม่">+ New</button>
+      <button class="ghost-btn" id="serverBtn" title="สลับ IP / URL ของ Proxmox Bridge">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="3" y="4" width="18" height="6" rx="1.5"/>
+          <rect x="3" y="14" width="18" height="6" rx="1.5"/>
+          <circle cx="7" cy="7" r="0.8" fill="currentColor"/>
+          <circle cx="7" cy="17" r="0.8" fill="currentColor"/>
+        </svg>
+        <span id="serverBtnLabel">Server</span>
+      </button>
+      <button class="ghost-btn" id="historyBtn" title="เปิดประวัติแชทจาก Proxmox">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="12" r="9"/>
+          <path d="M12 7v5l3.5 2"/>
+        </svg>
+        <span>History</span>
+      </button>
+      <button class="ghost-btn" id="clearBtn" title="เริ่มแชทใหม่">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 5v14M5 12h14"/>
+        </svg>
+        <span>New</span>
+      </button>
     </div>
   </div>
 
@@ -671,9 +698,22 @@ class ProxmoxBridgeSidebarProvider implements vscode.WebviewViewProvider {
       <textarea id="promptInput" placeholder="Chat with Proxmox Bridge..."></textarea>
       <div class="composer-footer">
         <div class="footer-left">
-          <button class="ghost-btn" id="attachFileBtn" title="แนบไฟล์จาก Workspace">+</button>
-          <button class="ghost-btn" id="slashBtn" title="คำสั่ง / Tools">/</button>
-          <button class="ghost-btn" id="attachBtn" title="แนบโค้ดที่ไฮไลต์">✂</button>
+          <button class="ghost-btn" id="attachFileBtn" title="แนบไฟล์จาก Workspace">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 5v14M5 12h14"/>
+            </svg>
+          </button>
+          <button class="ghost-btn" id="slashBtn" title="คำสั่ง / Tools">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M15 4L9 20"/>
+            </svg>
+          </button>
+          <button class="ghost-btn" id="attachBtn" title="แนบโค้ดที่ไฮไลต์">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M8 6L3 12l5 6"/>
+              <path d="M16 6l5 6-5 6"/>
+            </svg>
+          </button>
           <select id="modelSelect" title="เลือกโมเดล AI">
             <optgroup label="Core Modes">
               <option value="smart">Smart (Codex / OCR)</option>
@@ -684,7 +724,12 @@ class ProxmoxBridgeSidebarProvider implements vscode.WebviewViewProvider {
             </optgroup>
           </select>
         </div>
-        <button class="send-circle" id="sendBtn" title="Send (Enter) · New line (Shift+Enter)">↑</button>
+        <button class="send-circle" id="sendBtn" title="Send (Enter) · New line (Shift+Enter)">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 19V5"/>
+            <path d="M6 11l6-6 6 6"/>
+          </svg>
+        </button>
       </div>
     </div>
   </div>
@@ -702,13 +747,14 @@ class ProxmoxBridgeSidebarProvider implements vscode.WebviewViewProvider {
     const slashMenu = document.getElementById('slashMenu');
     const attachedBar = document.getElementById('attachedBar');
     const serverBtn = document.getElementById('serverBtn');
+    const serverBtnLabel = document.getElementById('serverBtnLabel');
     const historyBtn = document.getElementById('historyBtn');
     const clearBtn = document.getElementById('clearBtn');
 
     function updateServerBtnLabel(url) {
       if (!serverBtn || !url) return;
       const host = String(url).replace(/^https?:\\/\\//i, '').replace(/\\/+$/, '');
-      serverBtn.textContent = '🌐 ' + host;
+      if (serverBtnLabel) serverBtnLabel.textContent = host;
       serverBtn.title = 'Server: ' + url + ' (คลิกเพื่อสลับ IP)';
     }
 

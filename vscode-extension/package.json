@@ -21,7 +21,7 @@
         {
           "id": "proxmox-bridge-sidebar",
           "title": "Proxmox Bridge",
-          "icon": "$(hubot)"
+          "icon": "media/bridge-icon.svg"
         }
       ]
     },
