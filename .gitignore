@@ -1,5 +1,6 @@
 node_modules/
-workspaces/
+/workspaces/
+/dashboard/workspaces/
 tasks_history.json
 .svelte-kit/
 build/
