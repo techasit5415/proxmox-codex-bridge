@@ -55,6 +55,23 @@
 	let followUpParent = $state<{ id: string; prompt: string } | null>(null);
 	let sessionThread = $state<TaskRecord[]>([]);
 	let serverSearchQuery = $state<string>('');
+	let lastError = $state<{ title: string; detail: string } | null>(null);
+
+	async function parseJsonSafe(res: Response): Promise<any> {
+		const text = await res.text();
+		if (!text) return {};
+		try {
+			return JSON.parse(text);
+		} catch {
+			return { error: `HTTP ${res.status}: ${text.slice(0, 400)}` };
+		}
+	}
+
+	function reportError(title: string, detail: string) {
+		const msg = detail || 'Unknown error';
+		lastError = { title, detail: msg };
+		toast.error(title, msg);
+	}
 
 	// History state
 	let history = $state<TaskRecord[]>(data.history || []);
@@ -425,11 +442,12 @@
 					if (isCancelled) {
 						toast.warning('Task cancelled', 'หยุดการทำงานเรียบร้อยแล้ว');
 					} else {
-						toast.error('Task failed', event.error || 'Execution error');
+						reportError('Task Failed', event.error || 'Execution error');
 					}
 				}
-			} catch (parseErr) {
+			} catch (parseErr: any) {
 				console.error('SSE Parse Error:', parseErr);
+				reportError('Stream Parse Error', parseErr?.message || 'Invalid SSE payload');
 			}
 		};
 
@@ -437,14 +455,38 @@
 			eventSource.close();
 			if (currentEventSource === eventSource) currentEventSource = null;
 			setTimeout(async () => {
-				await fetchHistory(true);
-				fetchStatus();
-				isExecuting = false;
-				isCancelling = false;
-				activeTaskId = null;
-				taskBadge = 'Completed';
-				taskBadgeType = 'success';
-			}, 1500);
+				try {
+					const checkRes = await fetch(`/api/task/${encodeURIComponent(taskId)}`);
+					const checkData = await parseJsonSafe(checkRes);
+					const t = checkData.task;
+					if (t?.status === 'failed') {
+						taskBadge = 'Failed';
+						taskBadgeType = 'error';
+						reportError('Task Failed', t.error || 'Execution failed on server');
+					} else if (t?.status === 'cancelled') {
+						taskBadge = 'Cancelled';
+						taskBadgeType = 'error';
+						toast.warning('Task cancelled', t.error || 'Cancelled');
+					} else if (t?.status === 'completed') {
+						taskBadge = 'Completed';
+						taskBadgeType = 'success';
+						await fetchHistory(true);
+					} else {
+						taskBadge = 'Stream Disconnected';
+						taskBadgeType = 'error';
+						reportError('SSE Stream Disconnected', `การเชื่อมต่อสตรีมหลุดระหว่างรัน task ${taskId} (สถานะล่าสุด: ${t?.status || 'unknown'})`);
+					}
+				} catch (err: any) {
+					taskBadge = 'Connection Error';
+					taskBadgeType = 'error';
+					reportError('Stream Connection Lost', err?.message || 'Cannot reach bridge server');
+				} finally {
+					fetchStatus();
+					isExecuting = false;
+					isCancelling = false;
+					activeTaskId = null;
+				}
+			}, 1200);
 		};
 	}
 
@@ -481,6 +523,7 @@
 	async function executeTask(explicitParentId?: string) {
 		if (!prompt.trim() || isExecuting) return;
 		isExecuting = true;
+		lastError = null;
 		const parentId = explicitParentId || followUpParent?.id;
 		if (!parentId) {
 			selectedTaskId = null;
@@ -507,12 +550,19 @@
 					attachments: payloadAttachments
 				})
 			});
-			const d = await res.json();
+			const d = await parseJsonSafe(res);
 			attachments = [];
 			followUpParent = null;
 
+			if (!res.ok) {
+				taskBadge = `Error (${res.status})`;
+				taskBadgeType = 'error';
+				reportError(`Submit Task Failed (HTTP ${res.status})`, d.error || res.statusText || 'Server rejected request');
+				isExecuting = false;
+				return;
+			}
+
 			if (res.status === 202 && d.taskId) {
-				// Immediately refresh status so Queue badge & History top card appear with 0ms delay!
 				fetchStatus();
 				attachLiveJobStream(d.taskId, 'Queued in Redis Job Queue...');
 				return;
@@ -548,12 +598,14 @@
 			} else {
 				taskBadge = 'Failed';
 				taskBadgeType = 'error';
+				reportError('Task Execution Failed', d.error || 'Unknown error returned by server');
 			}
 		} catch (err: any) {
 			taskBadge = 'Error';
 			taskBadgeType = 'error';
+			reportError('Request Error', err?.message || String(err));
 		} finally {
-			isExecuting = false;
+			if (!activeTaskId) isExecuting = false;
 		}
 	}
 
@@ -571,13 +623,17 @@
 				headers: { 'Content-Type': 'application/json' },
 				body: JSON.stringify({ workspace: targetWs, command: quickCmd })
 			});
-			const d = await res.json();
+			const d = await parseJsonSafe(res);
 			terminalLogs = `$ ${quickCmd} (in ${targetWs})\n\n` + (d.output || d.error || '(no output)');
+			if (!res.ok || d.error) {
+				reportError(`Terminal Error (${res.status})`, d.error || d.output || 'Command failed');
+			}
 			if (activeWs && activeWs !== 'all' && activeWs !== 'auto-temp') {
 				fetchWorkspaceDetails(activeWs);
 			}
 		} catch (err: any) {
 			terminalLogs += `\nError: ${err.message}`;
+			reportError('Terminal Request Error', err?.message || String(err));
 		} finally {
 			isRunningCmd = false;
 		}
@@ -593,15 +649,16 @@
 				headers: { 'Content-Type': 'application/json' },
 				body: JSON.stringify({ repoUrl: cloneUrl, folderName: cloneFolder })
 			});
-			const d = await res.json();
-			if (d.success) {
+			const d = await parseJsonSafe(res);
+			if (res.ok && d.success) {
 				showCloneModal = false;
+				toast.success('Repository cloned', cloneFolder || cloneUrl);
 				fetchWorkspaces();
 			} else {
-				alert(d.error);
+				reportError(`Clone Failed (${res.status})`, d.error || 'Could not clone repository');
 			}
 		} catch (err: any) {
-			alert(err.message);
+			reportError('Clone Error', err?.message || String(err));
 		} finally {
 			isCloning = false;
 		}
@@ -612,22 +669,23 @@
 			return;
 		}
 		try {
-			const res = await fetch(`/api/workspaces/${encodeURIComponent(ws)}`, { 
+			const res = await fetch(`/api/workspaces/${encodeURIComponent(ws)}`, {
 				method: 'DELETE',
 				headers: { 'Content-Type': 'application/json' }
 			});
-			const d = await res.json();
-			if (d.success) {
+			const d = await parseJsonSafe(res);
+			if (res.ok && d.success) {
 				if (activeWs === ws) {
 					activeWs = 'all';
 					wsDetails = null;
 				}
+				toast.success('Workspace deleted', ws);
 				await fetchWorkspaces();
 			} else {
-				alert(d.error || 'ลบ workspace ไม่สำเร็จ');
+				reportError(`Delete Workspace Failed (${res.status})`, d.error || 'ลบ workspace ไม่สำเร็จ');
 			}
 		} catch (e: any) {
-			alert(e.message);
+			reportError('Delete Workspace Error', e?.message || String(e));
 		}
 	}
 
@@ -636,22 +694,23 @@
 			return;
 		}
 		try {
-			const res = await fetch('/api/workspaces?tempOnly=true', { 
+			const res = await fetch('/api/workspaces?tempOnly=true', {
 				method: 'DELETE',
 				headers: { 'Content-Type': 'application/json' }
 			});
-			const d = await res.json();
-			if (d.success) {
+			const d = await parseJsonSafe(res);
+			if (res.ok && d.success) {
 				if (activeWs.startsWith('temp-')) {
 					activeWs = 'all';
 					wsDetails = null;
 				}
+				toast.success('Temp workspaces cleaned');
 				await fetchWorkspaces();
 			} else {
-				alert(d.error || 'ลบ temp workspaces ไม่สำเร็จ');
+				reportError(`Clean Temp Failed (${res.status})`, d.error || 'ลบ temp workspaces ไม่สำเร็จ');
 			}
 		} catch (e: any) {
-			alert(e.message);
+			reportError('Clean Temp Error', e?.message || String(e));
 		}
 	}
 
@@ -793,6 +852,22 @@
 					{isCancelling}
 					onCancel={() => activeTaskId && handleCancelQueueJob(activeTaskId)}
 				/>
+			{/if}
+
+			{#if lastError}
+				<div class="rounded-2xl border border-rose-300 bg-rose-50 px-4 py-3 flex items-start justify-between gap-3 animate-float-in">
+					<div class="min-w-0 flex-1">
+						<div class="text-xs font-semibold text-rose-900">{lastError.title}</div>
+						<pre class="mt-1 text-xs font-mono text-rose-800 whitespace-pre-wrap break-words max-h-36 overflow-y-auto select-text">{lastError.detail}</pre>
+					</div>
+					<button
+						type="button"
+						onclick={() => (lastError = null)}
+						class="text-xs px-2 py-1 rounded-lg bg-white border border-rose-200 text-rose-700 hover:bg-rose-100 cursor-pointer shrink-0"
+					>
+						ปิด
+					</button>
+				</div>
 			{/if}
 
 			<ResultsViewer 
