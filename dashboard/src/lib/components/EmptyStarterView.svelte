@@ -1,7 +1,8 @@
 <script lang="ts">
-	import { Sparkles, ArrowRight, Clock } from 'lucide-svelte';
+	import { ArrowRight, Clock } from 'lucide-svelte';
 	import type { TaskRecord, ProviderMode } from '../types';
 	import { fmtTokens, getNetTokens } from '../types';
+	import BridgeLogo from './BridgeLogo.svelte';
 
 	interface Props {
 		recentHistory?: TaskRecord[];
@@ -52,7 +53,7 @@
 <div class="max-w-2xl mx-auto py-8 flex flex-col gap-7 animate-float-in">
 	<div class="text-center space-y-2">
 		<div class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-indigo-50 text-indigo-700 text-[11px] font-medium border border-indigo-100">
-			<Sparkles class="size-3" />
+			<BridgeLogo class="size-3.5" />
 			<span>Multi-Agent Workspace</span>
 		</div>
 		<h2 class="text-xl font-semibold text-slate-900 tracking-tight">วันนี้อยากให้ช่วยอะไรครับ?</h2>

@@ -1,7 +1,8 @@
 <script lang="ts">
-	import { ExternalLink, Settings, Layers, BarChart3, Monitor, Activity, Sparkles, Clock, Laptop, Gauge } from 'lucide-svelte';
+	import { ExternalLink, Settings, Layers, BarChart3, Monitor, Activity, Clock, Laptop, Gauge } from 'lucide-svelte';
 	import type { SystemStatus, TokenStats } from '../types';
 	import { fmtTokens } from '../types';
+	import BridgeLogo from './BridgeLogo.svelte';
 
 	interface Props {
 		activeWs: string;
@@ -54,7 +55,7 @@
 		<!-- Brand & Active Workspace -->
 		<div class="flex items-center gap-2.5 min-w-0">
 			<div class="size-7 rounded-lg bg-slate-900 text-white flex items-center justify-center shadow-xs shrink-0">
-				<Sparkles class="size-4" strokeWidth={2} />
+				<BridgeLogo class="size-4.5" />
 			</div>
 			<span class="font-semibold text-[15px] tracking-tight text-slate-900 whitespace-nowrap">codex-bridge</span>
 			<span class="text-slate-300">/</span>
