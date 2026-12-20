@@ -18,6 +18,7 @@ import {
 	getTaskById,
 	searchHistory,
 	getThreadChain,
+	getSessionMessages,
 	getUsageAnalytics,
 	deleteTaskById,
 	resetHistoryDbForTests
@@ -165,9 +166,11 @@ describe('SQLite FTS5 History Store, Follow-up Threads & Analytics', () => {
 		expect(searchRes.total).toBe(1);
 		expect(searchRes.items[0].id).toBe(t1.id);
 
-		// Multi-turn follow-up thread chain
+		// Multi-turn follow-up thread chain & unified session messages (from either root or child)
 		const chain = getThreadChain(t2.id);
 		expect(chain.map((c) => c.id)).toEqual([t1.id, t2.id]);
+		expect(getSessionMessages(t1.id).map((c) => c.id)).toEqual([t1.id, t2.id]);
+		expect(getSessionMessages(t2.id).map((c) => c.id)).toEqual([t1.id, t2.id]);
 
 		// Analytics aggregation
 		const stats = getUsageAnalytics(14);

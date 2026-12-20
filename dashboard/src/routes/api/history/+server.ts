@@ -3,7 +3,7 @@ import type { RequestHandler } from './$types';
 import {
 	scanAndSyncCodexSessions,
 	getTaskById,
-	getThreadChain,
+	getSessionMessages,
 	searchHistory,
 	deleteTaskById
 } from '../../../lib/history';
@@ -16,7 +16,7 @@ export const GET: RequestHandler = async ({ url }) => {
 			if (!task) {
 				return json({ error: 'Task not found' }, { status: 404 });
 			}
-			const thread = task.parentTaskId ? getThreadChain(task.id, 8) : undefined;
+			const thread = getSessionMessages(task.id, 30);
 			return json({ success: true, task, thread });
 		}
 

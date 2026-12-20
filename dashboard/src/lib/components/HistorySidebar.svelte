@@ -126,6 +126,56 @@
 		return base;
 	});
 
+	interface SessionGroup {
+		rootId: string;
+		latest: TaskRecord;
+		rootPrompt: string;
+		turnCount: number;
+		memberIds: Set<string>;
+		totalNetTokens: number;
+	}
+
+	let groupedSessions = $derived.by((): SessionGroup[] => {
+		const byId = new Map<string, TaskRecord>();
+		for (const item of filteredHistory) byId.set(item.id, item);
+
+		const findRootId = (item: TaskRecord): string => {
+			let cur: TaskRecord | undefined = item;
+			const seen = new Set<string>();
+			while (cur?.parentTaskId && byId.has(cur.parentTaskId) && !seen.has(cur.id)) {
+				seen.add(cur.id);
+				cur = byId.get(cur.parentTaskId);
+			}
+			return cur?.id || item.id;
+		};
+
+		const groups = new Map<string, TaskRecord[]>();
+		for (const item of filteredHistory) {
+			const rootId = findRootId(item);
+			const arr = groups.get(rootId) || [];
+			arr.push(item);
+			groups.set(rootId, arr);
+		}
+
+		const result: SessionGroup[] = [];
+		for (const [rootId, items] of groups.entries()) {
+			items.sort((a, b) => a.timestamp - b.timestamp);
+			const first = items[0];
+			const latest = items[items.length - 1];
+			const totalNetTokens = items.reduce((sum, it) => sum + getNetTokens(it.tokens), 0);
+			result.push({
+				rootId,
+				latest,
+				rootPrompt: first.prompt || latest.prompt || '(No prompt)',
+				turnCount: items.length,
+				memberIds: new Set(items.map((it) => it.id)),
+				totalNetTokens
+			});
+		}
+
+		result.sort((a, b) => b.latest.timestamp - a.latest.timestamp);
+		return result;
+	});
 	function getBadgeInfo(item: TaskRecord) {
 		if (item.mode === 'consensus' || item.provider?.includes('Consensus')) {
 			return { label: 'Consensus', class: 'bg-amber-50 text-amber-700 border border-amber-200/80' };
@@ -300,10 +350,12 @@
 			</button>
 		{/each}
 
-		{#each filteredHistory as item (item.id)}
+		{#each groupedSessions as session (session.rootId)}
+			{@const item = session.latest}
 			{@const badge = getBadgeInfo(item)}
+			{@const isSelected = Boolean(selectedTaskId && session.memberIds.has(selectedTaskId))}
 			<div
-				class="group relative w-full text-left p-2.5 rounded-xl text-xs transition-all duration-150 border flex flex-col gap-1.5 cursor-pointer {selectedTaskId === item.id ? 'bg-indigo-50/70 border-indigo-200 text-slate-900 shadow-2xs' : 'bg-white border-slate-200/70 text-slate-700 hover:bg-slate-50/90 hover:border-slate-300/80'}"
+				class="group relative w-full text-left p-2.5 rounded-xl text-xs transition-all duration-150 border flex flex-col gap-1.5 cursor-pointer {isSelected ? 'bg-indigo-50/70 border-indigo-200 text-slate-900 shadow-2xs' : 'bg-white border-slate-200/70 text-slate-700 hover:bg-slate-50/90 hover:border-slate-300/80'}"
 				role="button"
 				tabindex="0"
 				onclick={() => onSelectTask(item)}
@@ -313,14 +365,18 @@
 						onSelectTask(item);
 					}
 				}}
-				title={`Workspace: ${formatWorkspaceLabel(item.workspace)} | Tokens: ${fmtTokens(getNetTokens(item.tokens))} net\n${item.prompt || ''}`}
+				title={`Workspace: ${formatWorkspaceLabel(item.workspace)} | ${session.turnCount} turn(s) | Tokens: ${fmtTokens(session.totalNetTokens)} net\n${session.rootPrompt}`}
 			>
 				<div class="flex items-center justify-between gap-1.5 font-mono text-[10px]">
 					<div class="flex items-center gap-1 min-w-0">
-						<span class="px-1.5 py-0.5 rounded-md font-medium truncate max-w-[125px] {badge.class}">
+						<span class="px-1.5 py-0.5 rounded-md font-medium truncate max-w-[110px] {badge.class}">
 							{badge.label}
 						</span>
-						{#if item.parentTaskId}
+						{#if session.turnCount > 1}
+							<span class="px-1.5 py-0.5 rounded-md bg-sky-50 text-sky-700 border border-sky-200 font-semibold shrink-0" title="Unified multi-turn session">
+								{session.turnCount} turns
+							</span>
+						{:else if item.parentTaskId}
 							<span class="px-1 py-0.5 rounded-md bg-sky-50 text-sky-600 border border-sky-200" title="Follow-up thread">
 								<CornerDownRight class="size-2.5" />
 							</span>
@@ -354,7 +410,7 @@
 				</div>
 
 				<div class="text-[13px] line-clamp-2 text-slate-800 leading-snug font-medium">
-					{item.prompt || '(No prompt)'}
+					{session.rootPrompt}
 				</div>
 
 				<div class="flex items-center justify-between font-mono text-[11px] text-slate-400">
@@ -363,7 +419,7 @@
 						{#if item.durationMs}
 							<span>{formatDuration(item.durationMs)}</span>
 						{/if}
-						<span class="text-slate-500">{fmtTokens(getNetTokens(item.tokens))} net</span>
+						<span class="text-slate-500">{fmtTokens(session.totalNetTokens)} net</span>
 					</div>
 				</div>
 			</div>

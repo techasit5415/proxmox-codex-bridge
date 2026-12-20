@@ -2027,7 +2027,7 @@ async function executeTaskPipelineInner(
 		saveTaskToHistory({
 			id: job.id,
 			workspace: activeWorkspace,
-			prompt,
+			prompt: rawPrompt,
 			provider: result.provider,
 			branch: result.branch,
 			status: result.status,
@@ -2036,6 +2036,8 @@ async function executeTaskPipelineInner(
 			tokens: result.tokens,
 			mode: 'single',
 			testEvidence,
+			parentTaskId: job.parentTaskId,
+			durationMs: Date.now() - timestamp,
 			attachments: attachmentSummaryMeta
 		});
 		return { success: true, id: job.id, workspace: activeWorkspace, mode: 'single', ...result, testEvidence, attachments: attachmentSummaryMeta };
@@ -2096,7 +2098,7 @@ async function executeTaskPipelineInner(
 		saveTaskToHistory({
 			id: job.id,
 			workspace: activeWorkspace,
-			prompt,
+			prompt: rawPrompt,
 			provider: 'Dual Agents (Codex + DeepSeek)',
 			branch: `${codexBranch} & ${deepseekBranch}`,
 			status: 'Dual Completed',
@@ -2107,6 +2109,8 @@ async function executeTaskPipelineInner(
 			codex: codexRes,
 			deepseek: deepseekRes,
 			testEvidence,
+			parentTaskId: job.parentTaskId,
+			durationMs: Date.now() - timestamp,
 			attachments: attachmentSummaryMeta
 		});
 
@@ -2311,7 +2315,7 @@ ${mandateRules}`;
 		saveTaskToHistory({
 			id: job.id,
 			workspace: activeWorkspace,
-			prompt,
+			prompt: rawPrompt,
 			provider: 'Multi-Agent Consensus (Codex + DeepSeek)',
 			branch: consensusBranch,
 			status: 'Consensus Achieved',
@@ -2321,6 +2325,8 @@ ${mandateRules}`;
 			mode: 'consensus',
 			consensus: consensusData,
 			testEvidence,
+			parentTaskId: job.parentTaskId,
+			durationMs: Date.now() - timestamp,
 			attachments: attachmentSummaryMeta
 		});
 
@@ -2358,7 +2364,7 @@ ${mandateRules}`;
 		saveTaskToHistory({
 			id: job.id,
 			workspace: activeWorkspace,
-			prompt,
+			prompt: rawPrompt,
 			provider: result.provider,
 			branch: result.branch,
 			status: result.status,
@@ -2367,6 +2373,8 @@ ${mandateRules}`;
 			tokens: result.tokens,
 			mode: 'single',
 			testEvidence,
+			parentTaskId: job.parentTaskId,
+			durationMs: Date.now() - timestamp,
 			attachments: attachmentSummaryMeta
 		});
 		return { success: true, id: job.id, workspace: activeWorkspace, mode: 'single', ...result, testEvidence, attachments: attachmentSummaryMeta };
@@ -2393,7 +2401,7 @@ ${mandateRules}`;
 	saveTaskToHistory({
 		id: job.id,
 		workspace: activeWorkspace,
-		prompt,
+		prompt: rawPrompt,
 		provider: result.provider,
 		branch: result.branch,
 		status: result.status,
@@ -2403,6 +2411,8 @@ ${mandateRules}`;
 		tokens: result.tokens,
 		mode: 'single',
 		testEvidence,
+		parentTaskId: job.parentTaskId,
+		durationMs: Date.now() - timestamp,
 		attachments: attachmentSummaryMeta
 	});
 

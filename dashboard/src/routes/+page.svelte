@@ -53,6 +53,7 @@
 	let thinkingStream = $state<string>('');
 	let contentStream = $state<string>('');
 	let followUpParent = $state<{ id: string; prompt: string } | null>(null);
+	let sessionThread = $state<TaskRecord[]>([]);
 	let serverSearchQuery = $state<string>('');
 
 	// History state
@@ -163,22 +164,17 @@
 	}
 
 	async function handleFollowUp(followUpMessage: string) {
-		const prevReply =
-			consensusResult?.finalSolution?.logs ||
-			singleResult?.logs ||
-			dualDeepSeek?.logs ||
-			dualCodex?.logs ||
-			'';
-		const cleanPrevReply = prevReply.replace(/<think>[\s\S]*?<\/think>/gi, '').trim().slice(0, 2800);
-		const prevPrompt = (prompt || '').trim().slice(0, 600);
+		const msg = followUpMessage.trim();
+		if (!msg || isExecuting) return;
 
-		const contextualPrompt = prevPrompt || cleanPrevReply
-			? `[Previous Turn]\nUser: ${prevPrompt}\nAssistant: ${cleanPrevReply}\n\n[Follow-up Request]\n${followUpMessage}`
-			: followUpMessage;
+		const parentId = selectedTaskId || sessionThread.at(-1)?.id || undefined;
+		if (parentId) {
+			followUpParent = { id: parentId, prompt: sessionThread.at(-1)?.prompt || prompt || parentId };
+		}
 
-		prompt = contextualPrompt;
-		selectedTaskId = null;
-		await executeTask();
+		// Keep prompt clean (NO ugly [Previous Turn] injection!) — backend threads context via parentTaskId
+		prompt = msg;
+		await executeTask(parentId);
 	}
 
 	async function fetchHistory(autoSelectLatest = false, searchOverride?: string) {
@@ -252,21 +248,23 @@
 		}
 
 		let fullItem = item;
-		// If task was loaded as summary (no logs/diff/codex/consensus), fetch full task details
-		if (!item.logs && !item.diff && !item.codex && !item.consensus) {
-			try {
-				const res = await fetch(`/api/history?id=${encodeURIComponent(item.id)}`);
-				if (res.ok) {
-					const d = await res.json();
-					if (d.task) {
-						fullItem = d.task;
-						const idx = history.findIndex((h) => h.id === item.id);
-						if (idx !== -1) history[idx] = fullItem;
-					}
+		// Always load full task + full unified session thread from SQLite
+		try {
+			const res = await fetch(`/api/history?id=${encodeURIComponent(item.id)}`);
+			if (res.ok) {
+				const d = await res.json();
+				if (d.task) {
+					fullItem = d.task;
+					const idx = history.findIndex((h) => h.id === item.id);
+					if (idx !== -1) history[idx] = fullItem;
 				}
-			} catch (e) {
-				console.error('Failed to load task details:', e);
+				sessionThread = Array.isArray(d.thread) && d.thread.length > 0 ? d.thread : [fullItem];
+			} else {
+				sessionThread = [fullItem];
 			}
+		} catch (e) {
+			console.error('Failed to load task details:', e);
+			sessionThread = [fullItem];
 		}
 
 		if (fullItem.mode === 'consensus' && fullItem.consensus) {
@@ -320,6 +318,8 @@
 
 	function clearSelectedTask() {
 		selectedTaskId = null;
+		followUpParent = null;
+		sessionThread = [];
 		prompt = '';
 		branch = '';
 		attachments = [];
@@ -375,7 +375,18 @@
 					activeTaskId = null;
 
 					const result = event.result || {};
-					if (result.id) selectedTaskId = result.id;
+					if (result.id) {
+						selectedTaskId = result.id;
+						try {
+							const tr = await fetch(`/api/history?id=${encodeURIComponent(result.id)}`);
+							if (tr.ok) {
+								const td = await tr.json();
+								if (Array.isArray(td.thread) && td.thread.length > 0) {
+									sessionThread = td.thread;
+								}
+							}
+						} catch {}
+					}
 					await fetchWorkspaces();
 
 					if (result.mode === 'consensus') {
@@ -467,19 +478,23 @@
 		}
 	}
 
-	async function executeTask() {
+	async function executeTask(explicitParentId?: string) {
 		if (!prompt.trim() || isExecuting) return;
 		isExecuting = true;
-		selectedTaskId = null;
+		const parentId = explicitParentId || followUpParent?.id;
+		if (!parentId) {
+			selectedTaskId = null;
+			sessionThread = [];
+		}
 		taskBadge = provider === 'consensus'
 			? 'Running Multi-Agent Consensus Loop...'
 			: (provider === 'both' ? 'Running Dual Agents (Worktrees)...' : 'Executing...');
 		taskBadgeType = 'running';
 
 		try {
-			const targetWs = (activeWs === 'all' || !activeWs) ? 'auto-temp' : activeWs;
+			const sessionWs = parentId ? sessionThread.at(-1)?.workspace : undefined;
+			const targetWs = sessionWs || ((activeWs === 'all' || !activeWs) ? 'auto-temp' : activeWs);
 			const payloadAttachments = attachments.length > 0 ? attachments : undefined;
-			const parentId = followUpParent?.id;
 			const res = await fetch('/api/task', {
 				method: 'POST',
 				headers: { 'Content-Type': 'application/json' },
@@ -790,6 +805,7 @@
 				{taskBadge} 
 				{taskBadgeType}
 				recentHistory={history}
+				{sessionThread}
 				{activeWs}
 				{isExecuting}
 				canFollowUp={Boolean(selectedTaskId)}

@@ -350,7 +350,7 @@ export function deleteTaskById(id: string): boolean {
 /**
  * Returns chronological ancestor chain (oldest -> newest) for multi-turn follow-up threads.
  */
-export function getThreadChain(taskId: string, maxDepth = 6): TaskRecord[] {
+export function getThreadChain(taskId: string, maxDepth = 12): TaskRecord[] {
 	const chain: TaskRecord[] = [];
 	const visited = new Set<string>();
 	let currentId: string | undefined = taskId;
@@ -363,6 +363,55 @@ export function getThreadChain(taskId: string, maxDepth = 6): TaskRecord[] {
 		currentId = rec.parentTaskId;
 	}
 	return chain;
+}
+
+/**
+ * Returns the full chronological conversation session containing taskId
+ * (walking up to root ancestor and forward through all child follow-ups).
+ */
+export function getSessionMessages(taskId: string, maxMessages = 30): TaskRecord[] {
+	const ancestors = getThreadChain(taskId, maxMessages);
+	if (ancestors.length === 0) return [];
+	const root = ancestors[0];
+
+	const db = initSqliteDb();
+	if (db) {
+		const result: TaskRecord[] = [root];
+		const visited = new Set<string>([root.id]);
+		const queue: string[] = [root.id];
+
+		while (queue.length > 0 && result.length < maxMessages) {
+			const pid = queue.shift()!;
+			const children = db
+				.prepare('SELECT * FROM tasks WHERE parent_task_id = ? ORDER BY timestamp ASC')
+				.all(pid) as any[];
+			for (const row of children) {
+				if (visited.has(row.id) || result.length >= maxMessages) continue;
+				visited.add(row.id);
+				const rec = rowToRecord(row, false);
+				result.push(rec);
+				queue.push(rec.id);
+			}
+		}
+		return result.sort((a, b) => a.timestamp - b.timestamp);
+	}
+
+	// JSON fallback
+	const all = loadJsonHistory();
+	const result: TaskRecord[] = [root];
+	const visited = new Set<string>([root.id]);
+	let added = true;
+	while (added && result.length < maxMessages) {
+		added = false;
+		for (const item of all) {
+			if (item.parentTaskId && visited.has(item.parentTaskId) && !visited.has(item.id)) {
+				visited.add(item.id);
+				result.push(item);
+				added = true;
+			}
+		}
+	}
+	return result.sort((a, b) => a.timestamp - b.timestamp);
 }
 
 function buildSafeFtsQuery(raw: string): string {

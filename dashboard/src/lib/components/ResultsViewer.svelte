@@ -26,7 +26,7 @@
 		TaskBadgeType,
 		ResultsActiveTab
 	} from '../types';
-	import { fmtTokens, getNetTokens } from '../types';
+	import { fmtTokens, getNetTokens, extractThoughtAndBody } from '../types';
 	import DualCompareView from './DualCompareView.svelte';
 	import SingleResultView from './SingleResultView.svelte';
 	import ConsensusView from './ConsensusView.svelte';
@@ -44,6 +44,7 @@
 		taskBadge: string;
 		taskBadgeType: TaskBadgeType;
 		recentHistory?: TaskRecord[];
+		sessionThread?: TaskRecord[];
 		isExecuting?: boolean;
 		canFollowUp?: boolean;
 		onApplyStarter?: (starterPrompt: string, starterProvider: ProviderMode) => void;
@@ -65,6 +66,7 @@
 		taskBadge,
 		taskBadgeType,
 		recentHistory = [],
+		sessionThread = [],
 		isExecuting = false,
 		canFollowUp = false,
 		onApplyStarter,
@@ -398,8 +400,44 @@
 	{/if}
 
 	<!-- Body Content -->
-	<div class="p-5 sm:p-6 overflow-y-auto flex-1 text-[13.5px] leading-relaxed bg-white">
+	<div class="p-5 sm:p-6 overflow-y-auto flex-1 text-[14px] leading-relaxed bg-white">
 		{#if activeTab === 'thoughts'}
+			{#if sessionThread.length > 1}
+				<div class="mb-5 space-y-3.5 pb-5 border-b border-slate-100">
+					<div class="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+						<span>Session History ({sessionThread.length} turns)</span>
+					</div>
+					{#each sessionThread.slice(0, -1) as turn, idx (turn.id)}
+						{@const turnParsed = extractThoughtAndBody(turn.logs || '')}
+						<div class="space-y-2 animate-float-in">
+							<!-- User Message Bubble -->
+							<div class="flex justify-end">
+								<div class="max-w-[85%] rounded-2xl rounded-tr-sm bg-indigo-50 border border-indigo-100 px-4 py-2.5 text-[14.5px] text-slate-900 whitespace-pre-wrap">
+									<div class="text-[10px] font-mono text-indigo-500 mb-0.5">Turn {idx + 1} · You</div>
+									{turn.prompt}
+								</div>
+							</div>
+							<!-- Assistant Reply Bubble -->
+							<div class="max-w-[95%] rounded-2xl rounded-tl-sm bg-slate-50/80 border border-slate-200/80 px-4 py-3 text-[14.5px] text-slate-800 whitespace-pre-wrap leading-7">
+								<div class="flex items-center justify-between text-[10px] font-mono text-slate-400 mb-1">
+									<span>{turn.provider}</span>
+									<span>{fmtTokens(getNetTokens(turn.tokens))} net</span>
+								</div>
+								{turn.answer || turnParsed.body || '(No response body)'}
+							</div>
+						</div>
+					{/each}
+					{#if sessionThread.at(-1)?.prompt}
+						<div class="flex justify-end pt-1">
+							<div class="max-w-[85%] rounded-2xl rounded-tr-sm bg-indigo-600 text-white px-4 py-2.5 text-[14.5px] whitespace-pre-wrap shadow-xs">
+								<div class="text-[10px] font-mono text-indigo-200 mb-0.5">Turn {sessionThread.length} · You</div>
+								{sessionThread.at(-1)?.prompt}
+							</div>
+						</div>
+					{/if}
+				</div>
+			{/if}
+
 			{#if consensusResult}
 				<ConsensusView consensus={consensusResult} />
 			{:else if dualCodex && dualDeepSeek}
