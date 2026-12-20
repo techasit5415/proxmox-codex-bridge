@@ -1,5 +1,6 @@
 import crypto from 'crypto';
 import fs from 'fs';
+import os from 'os';
 import path from 'path';
 import { envConfig } from './env';
 
@@ -20,6 +21,7 @@ export interface PcAgentInfo {
 export interface PcCommandRequest {
 	cmdId: string;
 	agentId: string;
+	type: 'shell' | 'screenshot';
 	command: string;
 	cwd?: string;
 	timeoutMs: number;
@@ -38,6 +40,30 @@ export interface PcCommandResult {
 	durationMs: number;
 	finishedAt: number;
 	blockedReason?: string;
+	imageBase64?: string;
+	screenshotUrl?: string;
+	screenshotPath?: string;
+}
+
+export interface PcPendingApproval {
+	approvalId: string;
+	agentId: string;
+	hostname: string;
+	command: string;
+	reason: string;
+	requestedBy: string;
+	createdAt: number;
+	expiresAt: number;
+}
+
+export interface PcScreenshotResult {
+	filename: string;
+	filePath: string;
+	url: string;
+	sizeBytes: number;
+	durationMs: number;
+	hostname: string;
+	agentId: string;
 }
 
 const DESTRUCTIVE_PATTERNS: Array<{ pattern: RegExp; reason: string }> = [
@@ -57,16 +83,33 @@ const DESTRUCTIVE_PATTERNS: Array<{ pattern: RegExp; reason: string }> = [
 	{ pattern: /\bnet\s+user\b.*\/delete/i, reason: 'Deleting OS user accounts is blocked' }
 ];
 
-export function checkPcCommandSafety(command: string): { safe: boolean; reason?: string } {
+const APPROVAL_REQUIRED_PATTERNS: Array<{ pattern: RegExp; reason: string }> = [
+	{ pattern: /\b(remove-item|del|erase|rd|rmdir|rm)\b/i, reason: 'File/folder deletion requires approval' },
+	{ pattern: /\b(stop-process|taskkill)\b/i, reason: 'Terminating processes requires approval' },
+	{ pattern: /\b(stop-service|restart-service|net\s+stop|sc\s+delete)\b/i, reason: 'Modifying Windows services requires approval' },
+	{ pattern: /\b(set-content|out-file|move-item|rename-item)\b/i, reason: 'Modifying or moving files requires approval' },
+	{ pattern: /\breg\s+(add|delete)\b/i, reason: 'Registry changes require approval' },
+	{ pattern: /\b(winget\s+uninstall|msiexec|choco\s+uninstall)\b/i, reason: 'Uninstalling software requires approval' },
+	{ pattern: /\b(icacls|schtasks\s+\/(create|delete))\b/i, reason: 'Permissions or scheduled task changes require approval' }
+];
+
+export type PcCommandRisk = 'safe' | 'needs_approval' | 'blocked';
+
+export function checkPcCommandSafety(command: string): { safe: boolean; risk: PcCommandRisk; reason?: string } {
 	const trimmed = (command || '').trim();
-	if (!trimmed) return { safe: false, reason: 'Command is empty' };
-	if (trimmed.length > 4000) return { safe: false, reason: 'Command exceeds 4000 characters' };
+	if (!trimmed) return { safe: false, risk: 'blocked', reason: 'Command is empty' };
+	if (trimmed.length > 4000) return { safe: false, risk: 'blocked', reason: 'Command exceeds 4000 characters' };
 	for (const rule of DESTRUCTIVE_PATTERNS) {
 		if (rule.pattern.test(trimmed)) {
-			return { safe: false, reason: rule.reason };
+			return { safe: false, risk: 'blocked', reason: rule.reason };
 		}
 	}
-	return { safe: true };
+	for (const rule of APPROVAL_REQUIRED_PATTERNS) {
+		if (rule.pattern.test(trimmed)) {
+			return { safe: true, risk: 'needs_approval', reason: rule.reason };
+		}
+	}
+	return { safe: true, risk: 'safe' };
 }
 
 let cachedAutoToken = '';
@@ -109,6 +152,11 @@ interface AgentSession extends PcAgentInfo {
 	pollWaiter: ((cmds: PcCommandRequest[]) => void) | null;
 }
 
+interface PendingApprovalEntry extends PcPendingApproval {
+	resolve: (decision: 'approve' | 'reject' | 'timeout') => void;
+	timer: ReturnType<typeof setTimeout>;
+}
+
 interface PcAgentGlobalState {
 	agents: Map<string, AgentSession>;
 	pendingResolvers: Map<
@@ -120,7 +168,9 @@ interface PcAgentGlobalState {
 			meta: { agentId: string; hostname: string; command: string; startedAt: number };
 		}
 	>;
+	pendingApprovals: Map<string, PendingApprovalEntry>;
 	commandHistory: PcCommandResult[];
+	approvalGateEnabled: boolean;
 }
 
 const g = globalThis as unknown as { __pveBridgePcAgentState?: PcAgentGlobalState };
@@ -128,19 +178,62 @@ if (!g.__pveBridgePcAgentState) {
 	g.__pveBridgePcAgentState = {
 		agents: new Map(),
 		pendingResolvers: new Map(),
-		commandHistory: []
+		pendingApprovals: new Map(),
+		commandHistory: [],
+		approvalGateEnabled: true
 	};
 }
 
-const agents = g.__pveBridgePcAgentState.agents;
-const pendingResolvers = g.__pveBridgePcAgentState.pendingResolvers;
-const commandHistory = g.__pveBridgePcAgentState.commandHistory;
+const state = g.__pveBridgePcAgentState;
+const agents = state.agents;
+const pendingResolvers = state.pendingResolvers;
+const pendingApprovals = state.pendingApprovals;
+const commandHistory = state.commandHistory;
+
+const AGENT_OFFLINE_AFTER_MS = 45_000;
+const APPROVAL_TIMEOUT_MS = 120_000;
 
 export function isPcAgentRegistered(agentId: string): boolean {
 	return agents.has(agentId);
 }
 
-const AGENT_OFFLINE_AFTER_MS = 45_000;
+export function isPcApprovalGateEnabled(): boolean {
+	return state.approvalGateEnabled;
+}
+
+export function setPcApprovalGateEnabled(enabled: boolean): boolean {
+	state.approvalGateEnabled = Boolean(enabled);
+	return state.approvalGateEnabled;
+}
+
+export function listPendingPcApprovals(): PcPendingApproval[] {
+	const now = Date.now();
+	const out: PcPendingApproval[] = [];
+	for (const entry of pendingApprovals.values()) {
+		if (entry.expiresAt > now) {
+			out.push({
+				approvalId: entry.approvalId,
+				agentId: entry.agentId,
+				hostname: entry.hostname,
+				command: entry.command,
+				reason: entry.reason,
+				requestedBy: entry.requestedBy,
+				createdAt: entry.createdAt,
+				expiresAt: entry.expiresAt
+			});
+		}
+	}
+	return out.sort((a, b) => a.createdAt - b.createdAt);
+}
+
+export function resolvePcApproval(approvalId: string, decision: 'approve' | 'reject'): boolean {
+	const entry = pendingApprovals.get(approvalId);
+	if (!entry) return false;
+	clearTimeout(entry.timer);
+	pendingApprovals.delete(approvalId);
+	entry.resolve(decision);
+	return true;
+}
 
 export function registerPcAgent(payload: {
 	agentId?: string;
@@ -240,6 +333,7 @@ export function submitPcCommandResult(payload: {
 	stdout: string;
 	stderr: string;
 	durationMs?: number;
+	imageBase64?: string;
 }): boolean {
 	const session = agents.get(payload.agentId);
 	if (session) session.lastSeenAt = Date.now();
@@ -259,70 +353,40 @@ export function submitPcCommandResult(payload: {
 		stdout: (payload.stdout || '').slice(0, 200_000),
 		stderr: (payload.stderr || '').slice(0, 50_000),
 		durationMs: payload.durationMs ?? Date.now() - waiter.meta.startedAt,
-		finishedAt: Date.now()
+		finishedAt: Date.now(),
+		imageBase64: payload.imageBase64
 	};
 
-	commandHistory.unshift(result);
+	// Keep history lean (do not store huge base64 strings in memory history)
+	const historyCopy: PcCommandResult = { ...result, imageBase64: undefined };
+	commandHistory.unshift(historyCopy);
 	if (commandHistory.length > 50) commandHistory.length = 50;
 
 	waiter.resolve(result);
 	return true;
 }
 
-export async function executePcCommand(
-	agentId: string | undefined,
-	command: string,
-	options?: { cwd?: string; timeoutMs?: number }
-): Promise<PcCommandResult> {
-	const safety = checkPcCommandSafety(command);
-	if (!safety.safe) {
-		const blocked: PcCommandResult = {
-			cmdId: `blocked_${Date.now()}`,
-			agentId: agentId || 'none',
-			hostname: agentId || 'none',
-			command,
-			ok: false,
-			exitCode: -1,
-			stdout: '',
-			stderr: `Blocked by Safety Policy: ${safety.reason}`,
-			durationMs: 0,
-			finishedAt: Date.now(),
-			blockedReason: safety.reason
-		};
-		commandHistory.unshift(blocked);
-		if (commandHistory.length > 50) commandHistory.length = 50;
-		return blocked;
-	}
-
+function resolveOnlineTarget(agentId?: string): AgentSession {
 	const all = listPcAgents();
 	const targetInfo = agentId ? all.find((a) => a.agentId === agentId) : all.find((a) => a.online);
 	if (!targetInfo || !targetInfo.online) {
 		throw new Error(
 			agentId
 				? `PC Agent "${agentId}" is offline or not connected`
-				: 'ไม่มี Windows PC Agent เชื่อมต่ออยู่ (รัน node pc-agent/agent.mjs บนเครื่อง Windows ก่อนครับ)'
+				: 'ไม่มี Windows PC Agent เชื่อมต่ออยู่ (รัน bridge หรือ node pc-agent/agent.mjs บนเครื่อง Windows ก่อนครับ)'
 		);
 	}
+	return agents.get(targetInfo.agentId)!;
+}
 
-	const session = agents.get(targetInfo.agentId)!;
-	const timeoutMs = Math.min(Math.max(options?.timeoutMs || 60_000, 3_000), 180_000);
-	const cmdId = `pccmd_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
-	const req: PcCommandRequest = {
-		cmdId,
-		agentId: session.agentId,
-		command: command.trim(),
-		cwd: options?.cwd?.trim() || undefined,
-		timeoutMs,
-		createdAt: Date.now()
-	};
-
+function dispatchToAgent(session: AgentSession, req: PcCommandRequest): Promise<PcCommandResult> {
 	return new Promise<PcCommandResult>((resolve, reject) => {
 		const timer = setTimeout(() => {
-			pendingResolvers.delete(cmdId);
-			reject(new Error(`PC command timed out after ${Math.round(timeoutMs / 1000)}s`));
-		}, timeoutMs + 5_000);
+			pendingResolvers.delete(req.cmdId);
+			reject(new Error(`PC command timed out after ${Math.round(req.timeoutMs / 1000)}s`));
+		}, req.timeoutMs + 5_000);
 
-		pendingResolvers.set(cmdId, {
+		pendingResolvers.set(req.cmdId, {
 			resolve,
 			reject,
 			timer,
@@ -344,9 +408,181 @@ export async function executePcCommand(
 	});
 }
 
+export async function executePcCommand(
+	agentId: string | undefined,
+	command: string,
+	options?: {
+		cwd?: string;
+		timeoutMs?: number;
+		skipApproval?: boolean;
+		requestedBy?: string;
+		approvalTimeoutMs?: number;
+	}
+): Promise<PcCommandResult> {
+	const safety = checkPcCommandSafety(command);
+	if (safety.risk === 'blocked') {
+		const blocked: PcCommandResult = {
+			cmdId: `blocked_${Date.now()}`,
+			agentId: agentId || 'none',
+			hostname: agentId || 'none',
+			command,
+			ok: false,
+			exitCode: -1,
+			stdout: '',
+			stderr: `Blocked by Safety Policy: ${safety.reason}`,
+			durationMs: 0,
+			finishedAt: Date.now(),
+			blockedReason: safety.reason
+		};
+		commandHistory.unshift(blocked);
+		if (commandHistory.length > 50) commandHistory.length = 50;
+		return blocked;
+	}
+
+	const session = resolveOnlineTarget(agentId);
+
+	// Approval Gate for medium-risk commands (file delete, process kill, service changes, etc.)
+	if (safety.risk === 'needs_approval' && state.approvalGateEnabled && !options?.skipApproval) {
+		const approvalId = `appr_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+		const waitMs = options?.approvalTimeoutMs ?? APPROVAL_TIMEOUT_MS;
+		const decision = await new Promise<'approve' | 'reject' | 'timeout'>((resolve) => {
+			const timer = setTimeout(() => {
+				pendingApprovals.delete(approvalId);
+				resolve('timeout');
+			}, waitMs);
+
+			pendingApprovals.set(approvalId, {
+				approvalId,
+				agentId: session.agentId,
+				hostname: session.hostname,
+				command: command.trim(),
+				reason: safety.reason || 'Medium-risk command requires user approval',
+				requestedBy: options?.requestedBy || 'AI / Dashboard',
+				createdAt: Date.now(),
+				expiresAt: Date.now() + waitMs,
+				resolve,
+				timer
+			});
+		});
+
+		if (decision !== 'approve') {
+			const reason =
+				decision === 'timeout'
+					? `Approval timed out (${Math.round(waitMs / 1000)}s) — command not executed`
+					: 'Rejected by user in Approval Gate';
+			const rejected: PcCommandResult = {
+				cmdId: `rejected_${Date.now()}`,
+				agentId: session.agentId,
+				hostname: session.hostname,
+				command: command.trim(),
+				ok: false,
+				exitCode: -2,
+				stdout: '',
+				stderr: reason,
+				durationMs: 0,
+				finishedAt: Date.now(),
+				blockedReason: reason
+			};
+			commandHistory.unshift(rejected);
+			if (commandHistory.length > 50) commandHistory.length = 50;
+			return rejected;
+		}
+	}
+
+	const timeoutMs = Math.min(Math.max(options?.timeoutMs || 60_000, 3_000), 180_000);
+	const req: PcCommandRequest = {
+		cmdId: `pccmd_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+		agentId: session.agentId,
+		type: 'shell',
+		command: command.trim(),
+		cwd: options?.cwd?.trim() || undefined,
+		timeoutMs,
+		createdAt: Date.now()
+	};
+
+	return dispatchToAgent(session, req);
+}
+
+export function getPcScreenshotsDir(): string {
+	const base = process.env.WORKSPACES_DIR?.trim() || os.tmpdir();
+	const dir = path.join(base, '_pc_screenshots');
+	fs.mkdirSync(dir, { recursive: true });
+	return dir;
+}
+
+export function getPcScreenshotFilePath(filename: string): string | null {
+	const clean = path.basename((filename || '').trim());
+	if (!clean || clean !== filename.trim() || !/^[a-zA-Z0-9._-]+\.png$/i.test(clean)) {
+		return null;
+	}
+	const dir = getPcScreenshotsDir();
+	const target = path.join(dir, clean);
+	if (!fs.existsSync(target) || !fs.statSync(target).isFile()) return null;
+	return target;
+}
+
+export async function capturePcScreenshot(agentId?: string): Promise<PcScreenshotResult> {
+	const session = resolveOnlineTarget(agentId);
+	const req: PcCommandRequest = {
+		cmdId: `pcscr_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+		agentId: session.agentId,
+		type: 'screenshot',
+		command: '[SCREENSHOT]',
+		timeoutMs: 30_000,
+		createdAt: Date.now()
+	};
+
+	const res = await dispatchToAgent(session, req);
+	if (!res.ok || !res.imageBase64) {
+		throw new Error(res.stderr || 'PC Agent did not return screenshot image data');
+	}
+
+	const buf = Buffer.from(res.imageBase64, 'base64');
+	if (buf.length < 100 || buf[0] !== 0x89 || buf[1] !== 0x50 || buf[2] !== 0x4e || buf[3] !== 0x47) {
+		throw new Error('Invalid PNG binary returned from PC Agent');
+	}
+
+	const safeHost = session.hostname.replace(/[^a-zA-Z0-9._-]/g, '_');
+	const filename = `${safeHost}_${Date.now()}.png`;
+	const dir = getPcScreenshotsDir();
+	const filePath = path.join(dir, filename);
+	fs.writeFileSync(filePath, buf);
+
+	// Prune old screenshots (keep latest 30)
+	try {
+		const files = fs
+			.readdirSync(dir)
+			.filter((f) => f.endsWith('.png'))
+			.map((f) => ({ f, m: fs.statSync(path.join(dir, f)).mtimeMs }))
+			.sort((a, b) => b.m - a.m);
+		for (const stale of files.slice(30)) {
+			fs.unlinkSync(path.join(dir, stale.f));
+		}
+	} catch {}
+
+	const url = `/api/pc-agent/screenshot?file=${encodeURIComponent(filename)}`;
+	if (commandHistory[0]?.cmdId === req.cmdId) {
+		commandHistory[0].screenshotUrl = url;
+		commandHistory[0].screenshotPath = filePath;
+	}
+
+	return {
+		filename,
+		filePath,
+		url,
+		sizeBytes: buf.length,
+		durationMs: res.durationMs,
+		hostname: session.hostname,
+		agentId: session.agentId
+	};
+}
+
 export function resetPcAgentStateForTests(): void {
 	agents.clear();
 	for (const waiter of pendingResolvers.values()) clearTimeout(waiter.timer);
 	pendingResolvers.clear();
+	for (const appr of pendingApprovals.values()) clearTimeout(appr.timer);
+	pendingApprovals.clear();
 	commandHistory.length = 0;
+	state.approvalGateEnabled = true;
 }

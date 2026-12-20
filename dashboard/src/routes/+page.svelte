@@ -47,6 +47,15 @@
 	let showSchedulesModal = $state<boolean>(false);
 	let showRemotePcModal = $state<boolean>(false);
 	let showQuickCommand = $state<boolean>(false);
+	let pendingPcApprovals = $state<
+		Array<{
+			approvalId: string;
+			hostname: string;
+			command: string;
+			reason: string;
+			requestedBy: string;
+		}>
+	>([]);
 	let currentEventSource: EventSource | null = null;
 
 	// Live streaming & follow-up state
@@ -805,8 +814,20 @@
 		fetchWorkspaces();
 		fetchModels();
 
+		const fetchPcApprovals = async () => {
+			try {
+				const res = await fetch('/api/pc-agent/approvals');
+				if (res.ok) {
+					const d = await res.json();
+					pendingPcApprovals = Array.isArray(d.approvals) ? d.approvals : [];
+				}
+			} catch {}
+		};
+		fetchPcApprovals();
+
 		const statusInterval = setInterval(() => {
 			fetchStatus();
+			fetchPcApprovals();
 		}, 2500);
 
 		const historyInterval = setInterval(async () => {
@@ -841,6 +862,7 @@
 		onOpenMetrics={() => (showMetricsModal = true)}
 		onOpenSchedules={() => (showSchedulesModal = true)}
 		onOpenRemotePc={() => (showRemotePcModal = true)}
+		pendingPcApprovals={pendingPcApprovals.length}
 	/>
 
 	<!-- Main Workspace Grid -->
@@ -906,6 +928,58 @@
 					onRunCommand={runTerminalCommand}
 					isRunning={isRunningCmd}
 				/>
+			{/if}
+
+			{#if pendingPcApprovals.length > 0}
+				<div class="rounded-2xl border border-amber-300 bg-amber-50 px-4 py-3 space-y-2.5 animate-float-in shadow-xs">
+					<div class="text-xs font-semibold text-amber-900">
+						Approval Gate: มีคำสั่งเสี่ยงปานกลางรออนุมัติก่อนรันบน Windows PC ({pendingPcApprovals.length})
+					</div>
+					{#each pendingPcApprovals as ap (ap.approvalId)}
+						<div class="p-2.5 rounded-xl bg-white border border-amber-200 flex items-center justify-between gap-3 flex-wrap">
+							<div class="min-w-0 flex-1">
+								<div class="text-[11px] text-amber-800">{ap.reason} · <span class="font-mono">{ap.hostname}</span> ({ap.requestedBy})</div>
+								<code class="block mt-1 text-xs font-mono text-slate-900 break-all">{ap.command}</code>
+							</div>
+							<div class="flex items-center gap-1.5 shrink-0">
+								<button
+									type="button"
+									onclick={async () => {
+										const r = await fetch('/api/pc-agent/approvals', {
+											method: 'POST',
+											headers: { 'Content-Type': 'application/json' },
+											body: JSON.stringify({ approvalId: ap.approvalId, decision: 'approve' })
+										});
+										if (r.ok) {
+											toast.success('อนุมัติคำสั่ง PC แล้ว', ap.command.slice(0, 80));
+											pendingPcApprovals = pendingPcApprovals.filter((x) => x.approvalId !== ap.approvalId);
+										}
+									}}
+									class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-medium cursor-pointer"
+								>
+									Approve
+								</button>
+								<button
+									type="button"
+									onclick={async () => {
+										const r = await fetch('/api/pc-agent/approvals', {
+											method: 'POST',
+											headers: { 'Content-Type': 'application/json' },
+											body: JSON.stringify({ approvalId: ap.approvalId, decision: 'reject' })
+										});
+										if (r.ok) {
+											toast.info('ปฏิเสธคำสั่ง PC แล้ว', ap.command.slice(0, 80));
+											pendingPcApprovals = pendingPcApprovals.filter((x) => x.approvalId !== ap.approvalId);
+										}
+									}}
+									class="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-medium cursor-pointer"
+								>
+									Reject
+								</button>
+							</div>
+						</div>
+					{/each}
+				</div>
 			{/if}
 
 			{#if lastError}

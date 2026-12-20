@@ -675,9 +675,11 @@ pm2 save
 ### 5. Scheduled Cron Agent Jobs (→ Discord Webhook)
 - กดปุ่ม **Cron** ที่แถบ Header เพื่อสร้างงานตั้งเวลาแบบ 5-field Cron (เช่น `*/15 * * * *`, `0 9 * * *`) ให้ AI รันงานอัตโนมัติและส่งผลสรุปเข้า Discord Webhook (`DISCORD_WEBHOOK_URL`)
 
-### 6. Windows Outbound Local PC Agent (`pc-agent/`)
-- เชื่อมต่อคอมพิวเตอร์ Windows ของคุณเข้ากับ Proxmox Bridge แบบ **Outbound HTTP Long-Polling** (ไม่ต้องเปิดพอร์ตบน Windows ผ่าน NAT / OPNsense ได้ตรงๆ)
-- **ความปลอดภัย 2 ชั้น (Defense-in-Depth):** ยืนยันตัวตนด้วย `PC_AGENT_TOKEN` (`x-agent-token`) และมี **Destructive Command Blocklist** ทั้งฝั่ง Server และฝั่ง Windows (`Format-Volume`, `diskpart`, `shutdown`, `reg delete HKLM`, `rm -rf /` ฯลฯ)
+### 6. Windows Outbound Local PC Agent (`pc-agent/`), Screen Capture & Approval Gate
+- เชื่อมต่อคอมพิวเตอร์ Windows ของคุณเข้ากับ Proxmox Bridge แบบ **Outbound HTTP Long-Polling** (ไม่ต้องเปิดพอร์ตบน Windows ผ่าน NAT / OPNsense ได้ตรงๆ และ re-register อัตโนมัติเมื่อ Server restart)
+- **ความปลอดภัย 3 ระดับ:** Token Auth (`PC_AGENT_TOKEN`) + **Approval Gate** (เด้งปุ่ม Approve/Reject บน Dashboard สำหรับคำสั่งลบไฟล์/ปิดโปรเซส/แก้ Service) + **Destructive Command Blocklist** ทั้งฝั่ง Server และ Windows
+- **PC Screen Capture:** กดปุ่ม **Screenshot** ในหน้าต่าง PC หรือสั่ง Codex ภาษาไทย (*"ดูหน้าจอคอมฉันตอนนี้หน่อย"*) เพื่อให้ AI จับภาพหน้าจอ PNG ไปวิเคราะห์ได้ทันที
+- **Silent Auto-Start:** รัน `.\pc-agent\install-startup.ps1 -StartNow` เพื่อให้ Agent รันเงียบๆ ในพื้นหลังทุกครั้งที่เปิดเครื่อง Windows (ถอดออกด้วย `uninstall-startup.ps1`)
 - **วิธีตั้งค่า Env ถาวรและเปิดใช้งานบน Windows (PowerShell):**
   ```powershell
   # 1) ตั้งค่า User Environment Variable ถาวร (ใช้ single quotes เพื่อกันเครื่องหมาย $ เพี้ยน)
@@ -687,12 +689,22 @@ pm2 save
   # 2) เคลียร์ค่าเก่าในหน้าต่างปัจจุบันแล้วรัน (หรือพิมพ์ bridge หากตั้ง alias ใน $PROFILE แล้ว)
   $env:PC_AGENT_URL = $null; $env:PC_AGENT_TOKEN = $null; bridge
   ```
-  *(หรือรันตรงโดยไม่ตั้ง Env: `node pc-agent/agent.mjs --url 'http://192.168.1.254:3001' --token '<PC_AGENT_TOKEN>'`)*
-- กดปุ่ม **PC** บน Header เพื่อเปิด **Remote PowerShell Terminal** (พร้อม Quick Actions เช่น `nvidia-smi`, Top CPU, Disk Space) หรือพิมพ์ `/pc <command>` ในช่องแชทหลักได้เลย (ดูรายละเอียดเพิ่มเติมใน [pc-agent/README.md](pc-agent/README.md))
+
+### 7. Two-Way Discord Bot (`discord-bot/bot.mjs`)
+- สั่งงาน **OpenAI Codex (`!ask`)**, **DeepSeek R1 (`!ds`)**, **คุม Windows PC (`!pc`)**, **จับภาพหน้าจอส่งเข้า Discord (`!screen`)**, และเช็คสถานะ (`!status`) จากมือถือได้ทุกที่ (Zero-dependency ใช้ Node.js 22+ built-in WebSocket + Fail-Closed `DISCORD_ALLOWED_USER_IDS`)
+- อ่านคู่มือตั้งค่าฉบับเต็มได้ที่ [docs/PC_AGENT_AND_DISCORD_BOT.md](docs/PC_AGENT_AND_DISCORD_BOT.md) และ [discord-bot/README.md](discord-bot/README.md)
 
 ---
 
 ## 18. 📝 บันทึกประวัติการพัฒนา (Changelog)
+
+### v2.6.0 (Windows Silent Auto-Start, PC Screen Capture, 3-Tier Approval Gate & Two-Way Discord Bot)
+- **Windows Silent Auto-Start (`pc-agent/`)**: เพิ่ม `launch_silent.vbs`, `install-startup.ps1`, และ `uninstall-startup.ps1` รัน PC Agent เงียบๆ ในพื้นหลังตอนเปิดเครื่อง Windows พร้อม auto-re-register (`410 Gone`) และ `globalThis` shared state
+- **PC Screen Capture**: เพิ่ม `POST/GET /api/pc-agent/screenshot`, จับภาพหน้าจอ Windows ด้วย PowerShell GDI+ ใน `agent.mjs`, ปุ่ม **Screenshot** + Lightbox ใน `RemotePcModal.svelte`, และสอน Codex ให้จับภาพหน้าจอไปอ่านด้วย `view_image`
+- **3-Tier Approval Gate**: แยกคำสั่ง PC เป็น `safe` / `needs_approval` / `blocked` พร้อม `/api/pc-agent/approvals`, แถบ Approve/Reject บนหน้าหลักและใน Modal, และ Badge แจ้งเตือนบนปุ่ม **PC**
+- **Two-Way Discord Bot (`discord-bot/bot.mjs`)**: Bot Zero-Dependency บน Node 22+ รองรับ `!ask`, `!codex`, `!ds`, `!pc`, `!screen`, `!status`, `!help` พร้อม Fail-Closed `DISCORD_ALLOWED_USER_IDS`
+- **Inline Bottom Live Stream**: ย้าย `LiveStreamPanel` มาต่อท้ายด้านล่างสุดของแชทพร้อม auto-scroll
+- **Comprehensive Docs**: เพิ่ม [docs/PC_AGENT_AND_DISCORD_BOT.md](docs/PC_AGENT_AND_DISCORD_BOT.md) และ [discord-bot/README.md](discord-bot/README.md)
 
 ### v2.5.0 (Editorial Light UI, Unified Sessions, Codex Image Harvesting, Live HTML Preview, Cron Scheduler & Windows PC Agent)
 - **Editorial Light Theme & Unified Chat Sessions**: รีดีไซน์หน้า Dashboard เป็นธีมสว่างสะอาดตา, รวมแชทหลาย Turn เป็น Session เดียว (`getSessionMessages`), และระบบแจ้งเตือน Error แบบ Sticky Toast + Inline Banner

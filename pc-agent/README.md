@@ -37,10 +37,23 @@
    ```
    *(หากต้องการแก้ค่า Env ใหม่ภายหลัง ให้รัน 2 บรรทัด `SetEnvironmentVariable` ด้านบนทับ แล้วเคลียร์ `$env:PC_AGENT_URL = $null; $env:PC_AGENT_TOKEN = $null; bridge`)*
 
-## การใช้งานจาก Dashboard
-- กดปุ่ม **PC** ที่แถบ Header ด้านบนเพื่อเปิด **Remote PC Terminal**
-- หรือพิมพ์ `/pc <คำสั่ง PowerShell>` ในช่องแชทหลักได้เลย (เช่น `/pc nvidia-smi`, `/pc Get-Process | Sort-Object CPU -Desc | Select-Object -First 10`)
+## รันเงียบๆ อัตโนมัติตอนเปิดเครื่อง Windows (Silent Auto-Start)
+```powershell
+# ติดตั้งเข้า Windows Startup และเริ่มรันพื้นหลังทันที (ไม่มีหน้าต่างจอดำ)
+.\pc-agent\install-startup.ps1 -StartNow
 
-## ความปลอดภัย (Defense-in-Depth)
-- ใช้ **Shared Secret Token** (`x-agent-token`) ยืนยันตัวตนทุกคำขอ
-- มี **Destructive Command Blocklist** ทั้งฝั่ง Server และฝั่ง Windows Agent บล็อกคำสั่งทำลายระบบ (`Format-Volume`, `diskpart`, `shutdown`, `reg delete HKLM`, `rm -rf /`, ฯลฯ)
+# ถอดออกจาก Startup และหยุดโปรเซสพื้นหลัง
+.\pc-agent\uninstall-startup.ps1
+```
+*(Log จะถูกบันทึกที่ `pc-agent\agent.log` ซึ่งถูก `.gitignore` อัตโนมัติ)*
+
+## การใช้งานจาก Dashboard & Codex
+- กดปุ่ม **PC** ที่แถบ Header ด้านบนเพื่อเปิด **Remote PC Terminal**, กด **Screenshot** จับภาพหน้าจอสดๆ, หรือเปิด/ปิด **Approval Gate**
+- พิมพ์ `/pc <คำสั่ง PowerShell>` ในช่องแชทหลัก หรือพิมพ์ภาษาไทยปกติให้ Codex สั่งตรวจเครื่อง/ดูหน้าจอให้ได้เลย
+
+## ความปลอดภัย 3 ระดับ (3-Tier Defense-in-Depth)
+- **Token Auth:** ใช้ Shared Secret Token (`x-agent-token`) ยืนยันตัวตนทุกคำขอ
+- **Approval Gate (Medium Risk):** คำสั่งลบไฟล์, ปิดโปรเซส, แก้ Service/Registry (`Remove-Item`, `Stop-Process`, `taskkill`, `Set-Content` ฯลฯ) จะหยุดรอให้คุณกด **Approve / Reject** บน Dashboard ก่อนรัน
+- **Destructive Blocklist (High Risk):** บล็อกคำสั่งทำลายระบบเด็ดขาดทั้งฝั่ง Server และ Windows (`Format-Volume`, `diskpart`, `shutdown`, `reg delete HKLM`, `rm -rf /` ฯลฯ)
+
+ดูคู่มือฉบับเต็มได้ที่ [docs/PC_AGENT_AND_DISCORD_BOT.md](../docs/PC_AGENT_AND_DISCORD_BOT.md)

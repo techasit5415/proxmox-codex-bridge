@@ -15,7 +15,8 @@ export const POST: RequestHandler = async ({ request }) => {
 			exitCode: body.exitCode ?? null,
 			stdout: body.stdout || '',
 			stderr: body.stderr || '',
-			durationMs: body.durationMs
+			durationMs: body.durationMs,
+			imageBase64: typeof body.imageBase64 === 'string' ? body.imageBase64 : undefined
 		});
 		return json({ success: ok });
 	} catch (err: any) {

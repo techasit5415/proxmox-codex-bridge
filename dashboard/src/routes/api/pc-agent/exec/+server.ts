@@ -9,8 +9,10 @@ export const POST: RequestHandler = async ({ request }) => {
 		const agentId = typeof body.agentId === 'string' ? body.agentId : undefined;
 		const cwd = typeof body.cwd === 'string' ? body.cwd : undefined;
 		const timeoutMs = typeof body.timeoutMs === 'number' ? body.timeoutMs : undefined;
+		const skipApproval = body.skipApproval === true;
+		const requestedBy = typeof body.requestedBy === 'string' ? body.requestedBy : 'AI / API';
 
-		const result = await executePcCommand(agentId, command, { cwd, timeoutMs });
+		const result = await executePcCommand(agentId, command, { cwd, timeoutMs, skipApproval, requestedBy });
 		const status = result.blockedReason ? 403 : 200;
 		return json({ success: result.ok, result }, { status });
 	} catch (err: any) {

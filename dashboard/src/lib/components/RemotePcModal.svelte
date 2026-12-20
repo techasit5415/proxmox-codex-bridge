@@ -1,5 +1,20 @@
 <script lang="ts">
-	import { X, Laptop, Terminal, Play, RefreshCw, ShieldCheck, Copy, Check, AlertTriangle } from 'lucide-svelte';
+	import {
+		X,
+		Laptop,
+		Terminal,
+		Play,
+		RefreshCw,
+		ShieldCheck,
+		ShieldAlert,
+		Copy,
+		Check,
+		AlertTriangle,
+		Camera,
+		CheckCircle2,
+		XCircle
+	} from 'lucide-svelte';
+	import ImageLightbox from './ImageLightbox.svelte';
 
 	interface PcAgentInfo {
 		agentId: string;
@@ -26,6 +41,18 @@
 		durationMs: number;
 		finishedAt: number;
 		blockedReason?: string;
+		screenshotUrl?: string;
+	}
+
+	interface PcPendingApproval {
+		approvalId: string;
+		agentId: string;
+		hostname: string;
+		command: string;
+		reason: string;
+		requestedBy: string;
+		createdAt: number;
+		expiresAt: number;
 	}
 
 	interface Props {
@@ -37,26 +64,37 @@
 
 	let agents = $state<PcAgentInfo[]>([]);
 	let history = $state<PcCommandResult[]>([]);
+	let approvals = $state<PcPendingApproval[]>([]);
+	let approvalGateEnabled = $state<boolean>(true);
 	let selectedAgentId = $state<string>('');
 	let command = $state<string>('');
 	let cwd = $state<string>('');
 	let isLoading = $state<boolean>(false);
 	let isRunning = $state<boolean>(false);
+	let isCapturing = $state<boolean>(false);
+	let latestScreenshotUrl = $state<string | null>(null);
+	let lightboxUrl = $state<string | null>(null);
 	let tokenConfigured = $state<boolean>(false);
 	let tokenHint = $state<string>('');
 	let copiedSetup = $state<boolean>(false);
 
 	const quickActions = [
 		{ label: 'GPU (nvidia-smi)', cmd: 'nvidia-smi' },
-		{ label: 'Top CPU', cmd: 'Get-Process | Sort-Object CPU -Descending | Select-Object -First 10 Name, Id, CPU, WorkingSet | Format-Table -AutoSize' },
-		{ label: 'Disk Space', cmd: 'Get-PSDrive -PSProvider FileSystem | Format-Table Name, @{N="Used(GB)";E={[math]::Round($_.Used/1GB,1)}}, @{N="Free(GB)";E={[math]::Round($_.Free/1GB,1)}} -AutoSize' },
+		{
+			label: 'Top CPU',
+			cmd: 'Get-Process | Sort-Object CPU -Descending | Select-Object -First 10 Name, Id, CPU, WorkingSet | Format-Table -AutoSize'
+		},
+		{
+			label: 'Disk Space',
+			cmd: 'Get-PSDrive -PSProvider FileSystem | Format-Table Name, @{N="Used(GB)";E={[math]::Round($_.Used/1GB,1)}}, @{N="Free(GB)";E={[math]::Round($_.Free/1GB,1)}} -AutoSize'
+		},
 		{ label: 'Network IP', cmd: 'ipconfig' },
 		{ label: 'Node / Git Ver', cmd: 'node -v; git --version' }
 	];
 
 	let onlineAgents = $derived(agents.filter((a) => a.online));
 	let setupSnippet = $derived(
-		`node pc-agent/agent.mjs --url "${typeof window !== 'undefined' ? window.location.origin : 'http://192.168.1.254:3001'}" --token "<PC_AGENT_TOKEN>"`
+		`node pc-agent/agent.mjs --url '${typeof window !== 'undefined' ? window.location.origin : 'http://192.168.1.254:3001'}' --token '<PC_AGENT_TOKEN>'`
 	);
 
 	async function refreshAgents() {
@@ -67,6 +105,8 @@
 			if (res.ok) {
 				agents = Array.isArray(data.agents) ? data.agents : [];
 				history = Array.isArray(data.history) ? data.history : [];
+				approvals = Array.isArray(data.approvals) ? data.approvals : [];
+				approvalGateEnabled = data.approvalGateEnabled !== false;
 				tokenConfigured = Boolean(data.tokenConfigured);
 				tokenHint = data.tokenHint || '';
 				if (!selectedAgentId && onlineAgents.length > 0) {
@@ -75,6 +115,73 @@
 			}
 		} catch {} finally {
 			isLoading = false;
+		}
+	}
+
+	async function toggleApprovalGate() {
+		try {
+			const res = await fetch('/api/pc-agent/approvals', {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({ enabled: !approvalGateEnabled })
+			});
+			const data = await res.json();
+			if (res.ok) {
+				approvalGateEnabled = Boolean(data.approvalGateEnabled);
+				onToast?.(
+					'info',
+					`Approval Gate: ${approvalGateEnabled ? 'เปิดใช้งาน (ปลอดภัย)' : 'ปิด (Auto-exec)'}`,
+					approvalGateEnabled
+						? 'คำสั่งลบไฟล์/ปิดโปรเซสจะถามยืนยันก่อนรัน'
+						: 'คำสั่งระดับกลางจะรันอัตโนมัติ (Blocklist คำสั่งทำลายระบบยังทำงานอยู่)'
+				);
+			}
+		} catch (e: any) {
+			onToast?.('error', 'สลับ Approval Gate ไม่สำเร็จ', e?.message);
+		}
+	}
+
+	async function decideApproval(approvalId: string, decision: 'approve' | 'reject') {
+		try {
+			const res = await fetch('/api/pc-agent/approvals', {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({ approvalId, decision })
+			});
+			const data = await res.json();
+			if (!res.ok) throw new Error(data?.error || `HTTP ${res.status}`);
+			onToast?.(
+				decision === 'approve' ? 'success' : 'info',
+				decision === 'approve' ? 'อนุมัติคำสั่งแล้ว' : 'ปฏิเสธคำสั่งแล้ว'
+			);
+			await refreshAgents();
+		} catch (e: any) {
+			onToast?.('error', 'ดำเนินการไม่สำเร็จ', e?.message);
+		}
+	}
+
+	async function captureScreen() {
+		if (isCapturing || onlineAgents.length === 0) return;
+		isCapturing = true;
+		try {
+			const res = await fetch('/api/pc-agent/screenshot', {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({ agentId: selectedAgentId || undefined })
+			});
+			const data = await res.json();
+			if (!res.ok) throw new Error(data?.error || `HTTP ${res.status}`);
+			latestScreenshotUrl = data.screenshot?.url || null;
+			onToast?.(
+				'success',
+				'จับภาพหน้าจอ PC สำเร็จ',
+				`${data.screenshot?.hostname} (${Math.round((data.screenshot?.sizeBytes || 0) / 1024)} KB)`
+			);
+			await refreshAgents();
+		} catch (e: any) {
+			onToast?.('error', 'จับภาพหน้าจอไม่สำเร็จ', e?.message);
+		} finally {
+			isCapturing = false;
 		}
 	}
 
@@ -89,13 +196,14 @@
 				body: JSON.stringify({
 					agentId: selectedAgentId || undefined,
 					command: cmdToRun,
-					cwd: cwd.trim() || undefined
+					cwd: cwd.trim() || undefined,
+					requestedBy: 'Dashboard Terminal'
 				})
 			});
 			const data = await res.json();
 			if (!res.ok) {
 				const msg = data?.result?.stderr || data?.error || `HTTP ${res.status}`;
-				onToast?.('error', 'PC Command Blocked / Failed', msg);
+				onToast?.('error', 'PC Command Blocked / Rejected', msg);
 			} else {
 				if (!cmdOverride) command = '';
 				onToast?.(
@@ -122,7 +230,7 @@
 
 	$effect(() => {
 		refreshAgents();
-		const timer = setInterval(refreshAgents, 10_000);
+		const timer = setInterval(refreshAgents, 3000);
 		return () => clearInterval(timer);
 	});
 </script>
@@ -137,7 +245,7 @@
 >
 	<div class="w-full max-w-4xl max-h-[90vh] bg-white rounded-2xl border border-slate-200 shadow-2xl flex flex-col overflow-hidden">
 		<!-- Header -->
-		<div class="px-5 py-4 border-b border-slate-100 flex items-center justify-between gap-3">
+		<div class="px-5 py-4 border-b border-slate-100 flex items-center justify-between gap-3 flex-wrap">
 			<div class="flex items-center gap-2.5">
 				<div class="size-8 rounded-xl bg-slate-900 text-white flex items-center justify-center">
 					<Laptop class="size-4" />
@@ -146,11 +254,30 @@
 					<h2 class="text-sm font-semibold text-slate-900">Remote Windows PC Control (Outbound Agent)</h2>
 					<p class="text-[11px] text-slate-500 flex items-center gap-1.5">
 						<ShieldCheck class="size-3 text-emerald-600" />
-						<span>Token Auth + Destructive Command Blocklist · พิมพ์ <code class="font-mono">/pc &lt;cmd&gt;</code> ในแชทก็ได้</span>
+						<span>Token Auth + Blocklist + Approval Gate + Screen Capture</span>
 					</p>
 				</div>
 			</div>
 			<div class="flex items-center gap-2">
+				<button
+					type="button"
+					onclick={toggleApprovalGate}
+					class="px-2.5 py-1.5 rounded-lg border text-[11px] font-medium flex items-center gap-1.5 cursor-pointer transition-colors {approvalGateEnabled ? 'bg-amber-50 border-amber-200 text-amber-800 hover:bg-amber-100/70' : 'bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100'}"
+					title="เปิด/ปิดการถามยืนยันก่อนรันคำสั่งเสี่ยงปานกลาง (ลบไฟล์, ปิดโปรเซส, แก้ service)"
+				>
+					<ShieldAlert class="size-3.5" />
+					<span>Approval Gate: {approvalGateEnabled ? 'ON' : 'OFF'}</span>
+				</button>
+				<button
+					type="button"
+					onclick={captureScreen}
+					disabled={isCapturing || onlineAgents.length === 0}
+					class="px-2.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 disabled:bg-slate-200 disabled:text-slate-400 text-white text-[11px] font-medium flex items-center gap-1.5 cursor-pointer"
+					title="จับภาพหน้าจอ Windows PC สดๆ"
+				>
+					<Camera class="size-3.5 {isCapturing ? 'animate-pulse' : ''}" />
+					<span>{isCapturing ? 'กำลังจับภาพ...' : 'Screenshot'}</span>
+				</button>
 				<button
 					type="button"
 					onclick={refreshAgents}
@@ -170,6 +297,78 @@
 		</div>
 
 		<div class="p-5 overflow-y-auto space-y-5">
+			<!-- Pending Approvals Banner -->
+			{#if approvals.length > 0}
+				<div class="rounded-xl border border-amber-300 bg-amber-50 p-4 space-y-3 animate-float-in">
+					<div class="flex items-center gap-2 text-xs font-semibold text-amber-900">
+						<ShieldAlert class="size-4 text-amber-600 shrink-0" />
+						<span>คำสั่งที่รออนุมัติก่อนรันบน Windows PC ({approvals.length})</span>
+					</div>
+					<div class="space-y-2">
+						{#each approvals as ap (ap.approvalId)}
+							<div class="p-3 rounded-xl bg-white border border-amber-200 flex items-center justify-between gap-3 flex-wrap">
+								<div class="min-w-0 flex-1 space-y-1">
+									<div class="text-[11px] text-amber-800 font-medium">
+										{ap.reason} · <span class="font-mono text-slate-500">{ap.hostname}</span> ({ap.requestedBy})
+									</div>
+									<code class="block text-xs font-mono text-slate-900 bg-slate-50 px-2.5 py-1.5 rounded-lg border border-slate-200 break-all">
+										{ap.command}
+									</code>
+								</div>
+								<div class="flex items-center gap-1.5 shrink-0">
+									<button
+										type="button"
+										onclick={() => decideApproval(ap.approvalId, 'approve')}
+										class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-medium flex items-center gap-1 cursor-pointer"
+									>
+										<CheckCircle2 class="size-3.5" />
+										<span>Approve</span>
+									</button>
+									<button
+										type="button"
+										onclick={() => decideApproval(ap.approvalId, 'reject')}
+										class="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-medium flex items-center gap-1 cursor-pointer"
+									>
+										<XCircle class="size-3.5" />
+										<span>Reject</span>
+									</button>
+								</div>
+							</div>
+						{/each}
+					</div>
+				</div>
+			{/if}
+
+			<!-- Latest Screenshot Preview -->
+			{#if latestScreenshotUrl}
+				<div class="rounded-xl border border-slate-200 bg-slate-50/70 p-3 space-y-2">
+					<div class="flex items-center justify-between text-xs">
+						<span class="font-semibold text-slate-700 flex items-center gap-1.5">
+							<Camera class="size-3.5 text-indigo-600" />
+							<span>ภาพหน้าจอ PC ล่าสุด</span>
+						</span>
+						<button
+							type="button"
+							onclick={() => (latestScreenshotUrl = null)}
+							class="text-[11px] text-slate-400 hover:text-slate-700 cursor-pointer"
+						>
+							ซ่อน
+						</button>
+					</div>
+					<button
+						type="button"
+						onclick={() => (lightboxUrl = latestScreenshotUrl)}
+						class="block w-full bg-white rounded-lg border border-slate-200 p-1.5 cursor-zoom-in"
+					>
+						<img
+							src={latestScreenshotUrl}
+							alt="PC Screenshot"
+							class="max-h-72 w-auto mx-auto rounded-md object-contain"
+						/>
+					</button>
+				</div>
+			{/if}
+
 			<!-- Connected Agents -->
 			<div class="space-y-2">
 				<div class="text-xs font-semibold text-slate-700">
@@ -184,7 +383,7 @@
 						<p class="text-amber-800 leading-relaxed">
 							ตั้ง <code class="font-mono bg-white px-1.5 py-0.5 rounded border border-amber-200">PC_AGENT_TOKEN</code> ใน <code class="font-mono">.env</code> บน Proxmox
 							{#if tokenHint}
-								(Token ปัจจุบัน: <code class="font-mono">{tokenHint}</code> {tokenConfigured ? 'จาก .env' : 'auto-generated ใน dashboard/data/pc-agent-token.txt'})
+								(Token ปัจจุบัน: <code class="font-mono">{tokenHint}</code> {tokenConfigured ? 'จาก .env' : 'auto-generated'})
 							{/if}
 							แล้วรันคำสั่งนี้บนเครื่อง Windows ของคุณ:
 						</p>
@@ -306,6 +505,21 @@
 									</div>
 									<span class="text-slate-400 shrink-0">{item.durationMs}ms</span>
 								</div>
+								{#if item.screenshotUrl}
+									<div class="p-3 bg-slate-50/50">
+										<button
+											type="button"
+											onclick={() => (lightboxUrl = item.screenshotUrl || null)}
+											class="cursor-zoom-in"
+										>
+											<img
+												src={item.screenshotUrl}
+												alt="PC Screenshot"
+												class="max-h-48 rounded-lg border border-slate-200 bg-white object-contain"
+											/>
+										</button>
+									</div>
+								{/if}
 								{#if item.stdout}
 									<pre class="p-3 text-xs font-mono text-slate-800 whitespace-pre-wrap overflow-x-auto max-h-60">{item.stdout}</pre>
 								{/if}
@@ -320,3 +534,7 @@
 		</div>
 	</div>
 </div>
+
+{#if lightboxUrl}
+	<ImageLightbox images={[lightboxUrl]} onClose={() => (lightboxUrl = null)} />
+{/if}

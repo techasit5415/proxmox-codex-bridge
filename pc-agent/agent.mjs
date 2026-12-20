@@ -142,6 +142,79 @@ function runShellCommand(command, cwd, timeoutMs = 60_000) {
 	});
 }
 
+function captureScreenshot() {
+	return new Promise((resolve) => {
+		const startedAt = Date.now();
+		if (process.platform !== 'win32') {
+			return resolve({
+				exitCode: 1,
+				stdout: '',
+				stderr: 'Screen capture is currently supported on Windows agents only.',
+				durationMs: Date.now() - startedAt
+			});
+		}
+
+		const tmpFile = path.join(os.tmpdir(), `pve_bridge_screen_${Date.now()}.png`);
+		const psScript = [
+			'Add-Type -AssemblyName System.Windows.Forms',
+			'Add-Type -AssemblyName System.Drawing',
+			'$bounds = [System.Windows.Forms.SystemInformation]::VirtualScreen',
+			'if ($bounds.Width -le 0 -or $bounds.Height -le 0) { $bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds }',
+			'$bmp = New-Object System.Drawing.Bitmap($bounds.Width, $bounds.Height)',
+			'$gfx = [System.Drawing.Graphics]::FromImage($bmp)',
+			'$gfx.CopyFromScreen($bounds.Left, $bounds.Top, 0, 0, $bmp.Size)',
+			`$bmp.Save('${tmpFile.replace(/'/g, "''")}', [System.Drawing.Imaging.ImageFormat]::Png)`,
+			'$gfx.Dispose()',
+			'$bmp.Dispose()'
+		].join('; ');
+
+		const child = spawn(
+			'powershell.exe',
+			['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', psScript],
+			{ windowsHide: true }
+		);
+
+		let stderr = '';
+		const timer = setTimeout(() => {
+			try {
+				child.kill('SIGTERM');
+			} catch {}
+		}, 20_000);
+
+		child.stderr?.on('data', (d) => {
+			if (stderr.length < 10_000) stderr += d.toString('utf8');
+		});
+
+		child.on('close', (code) => {
+			clearTimeout(timer);
+			try {
+				if (code === 0 && fs.existsSync(tmpFile)) {
+					const buf = fs.readFileSync(tmpFile);
+					fs.unlinkSync(tmpFile);
+					return resolve({
+						exitCode: 0,
+						stdout: `Captured screenshot (${Math.round(buf.length / 1024)} KB)`,
+						stderr: '',
+						durationMs: Date.now() - startedAt,
+						imageBase64: buf.toString('base64')
+					});
+				}
+			} catch (err) {
+				stderr = stderr || err?.message || String(err);
+			}
+			try {
+				if (fs.existsSync(tmpFile)) fs.unlinkSync(tmpFile);
+			} catch {}
+			resolve({
+				exitCode: code || 1,
+				stdout: '',
+				stderr: stderr || 'Failed to capture Windows screenshot',
+				durationMs: Date.now() - startedAt
+			});
+		});
+	});
+}
+
 async function register() {
 	const payload = {
 		agentId: AGENT_ID,
@@ -193,8 +266,11 @@ async function mainLoop() {
 				const data = await pollRes.json();
 				const commands = Array.isArray(data.commands) ? data.commands : [];
 				for (const cmd of commands) {
-					console.log(`[PC Agent] Exec (${cmd.cmdId}): ${cmd.command}`);
-					const result = await runShellCommand(cmd.command, cmd.cwd, cmd.timeoutMs);
+					console.log(`[PC Agent] Exec (${cmd.cmdId}) [${cmd.type || 'shell'}]: ${cmd.command}`);
+					const result =
+						cmd.type === 'screenshot'
+							? await captureScreenshot()
+							: await runShellCommand(cmd.command, cmd.cwd, cmd.timeoutMs);
 					await fetch(`${BRIDGE_URL}/api/pc-agent/result`, {
 						method: 'POST',
 						headers: authHeaders(),

@@ -12,6 +12,9 @@ import {
 	pollPcAgentCommands,
 	executePcCommand,
 	submitPcCommandResult,
+	listPendingPcApprovals,
+	resolvePcApproval,
+	capturePcScreenshot,
 	resetPcAgentStateForTests
 } from '../pcAgent';
 import { resolveSafeWorkspace, getSanitizedEnv, slugifyPrompt } from '../runner/workspace';
@@ -340,5 +343,67 @@ describe('Windows Outbound PC Agent Safety & Long-Poll Roundtrip', () => {
 		expect(result.ok).toBe(true);
 		expect(result.exitCode).toBe(0);
 		expect(result.stdout).toBe('hello\n');
+	});
+
+	it('classifies medium-risk commands as needs_approval and enforces Approve/Reject in Approval Gate', async () => {
+		expect(checkPcCommandSafety('Remove-Item C:\\temp\\foo.txt').risk).toBe('needs_approval');
+		expect(checkPcCommandSafety('Stop-Process -Name notepad').risk).toBe('needs_approval');
+		expect(checkPcCommandSafety('nvidia-smi').risk).toBe('safe');
+		expect(checkPcCommandSafety('diskpart').risk).toBe('blocked');
+
+		registerPcAgent({ agentId: 'win-appr-1', hostname: 'DESKTOP-APPR', platform: 'win32', username: 'techa' });
+
+		// 1. Reject flow: command must NOT be dispatched
+		const rejectPromise = executePcCommand('win-appr-1', 'Stop-Process -Name notepad', { approvalTimeoutMs: 5000 });
+		await new Promise((r) => setTimeout(r, 10));
+		const pending1 = listPendingPcApprovals();
+		expect(pending1.length).toBe(1);
+		expect(resolvePcApproval(pending1[0].approvalId, 'reject')).toBe(true);
+		const rejectedRes = await rejectPromise;
+		expect(rejectedRes.ok).toBe(false);
+		expect(rejectedRes.blockedReason).toContain('Rejected');
+
+		// 2. Approve flow: command IS dispatched after approval
+		const pollPromise = pollPcAgentCommands('win-appr-1', 5000);
+		const approvePromise = executePcCommand('win-appr-1', 'Remove-Item C:\\temp\\a.tmp', { approvalTimeoutMs: 5000 });
+		await new Promise((r) => setTimeout(r, 10));
+		const pending2 = listPendingPcApprovals();
+		expect(pending2.length).toBe(1);
+		expect(resolvePcApproval(pending2[0].approvalId, 'approve')).toBe(true);
+
+		const cmds = await pollPromise;
+		expect(cmds.length).toBe(1);
+		submitPcCommandResult({ cmdId: cmds[0].cmdId, agentId: 'win-appr-1', exitCode: 0, stdout: 'removed', stderr: '' });
+		const approvedRes = await approvePromise;
+		expect(approvedRes.ok).toBe(true);
+		expect(approvedRes.stdout).toBe('removed');
+	});
+
+	it('captures a screenshot via PC Agent and saves valid PNG file', async () => {
+		registerPcAgent({ agentId: 'win-scr-1', hostname: 'DESKTOP-SCR', platform: 'win32', username: 'techa' });
+		const pollPromise = pollPcAgentCommands('win-scr-1', 5000);
+		const shotPromise = capturePcScreenshot('win-scr-1');
+
+		const cmds = await pollPromise;
+		expect(cmds.length).toBe(1);
+		expect(cmds[0].type).toBe('screenshot');
+
+		// Minimal valid PNG header + padding (>100 bytes)
+		const fakePng = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(120, 1)]);
+		submitPcCommandResult({
+			cmdId: cmds[0].cmdId,
+			agentId: 'win-scr-1',
+			exitCode: 0,
+			stdout: 'Captured',
+			stderr: '',
+			imageBase64: fakePng.toString('base64')
+		});
+
+		const shot = await shotPromise;
+		expect(shot.url).toContain('/api/pc-agent/screenshot?file=');
+		expect(fs.existsSync(shot.filePath)).toBe(true);
+		try {
+			fs.unlinkSync(shot.filePath);
+		} catch {}
 	});
 });

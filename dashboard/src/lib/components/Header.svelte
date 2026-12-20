@@ -13,6 +13,7 @@
 		onOpenAnalytics?: () => void;
 		onOpenSchedules?: () => void;
 		onOpenRemotePc?: () => void;
+		pendingPcApprovals?: number;
 	}
 
 	let {
@@ -24,7 +25,8 @@
 		onOpenMetrics,
 		onOpenAnalytics,
 		onOpenSchedules,
-		onOpenRemotePc
+		onOpenRemotePc,
+		pendingPcApprovals = 0
 	}: Props = $props();
 
 	let isRedisOnline = $derived(status?.redisStatus === 'online');
@@ -143,11 +145,16 @@
 					<button
 						type="button"
 						onclick={onOpenRemotePc}
-						class="tactile-btn flex items-center gap-1.5 px-2.5 py-1.5 hover:bg-slate-50 text-slate-600 hover:text-slate-900 cursor-pointer whitespace-nowrap"
+						class="tactile-btn flex items-center gap-1.5 px-2.5 py-1.5 hover:bg-slate-50 text-slate-600 hover:text-slate-900 cursor-pointer whitespace-nowrap {pendingPcApprovals > 0 ? 'bg-amber-50 text-amber-800' : ''}"
 						title="Remote Windows PC Control (Outbound Local Agent)"
 					>
-						<Laptop class="size-3.5 text-indigo-600" strokeWidth={1.75} />
+						<Laptop class="size-3.5 {pendingPcApprovals > 0 ? 'text-amber-600 animate-pulse' : 'text-indigo-600'}" strokeWidth={1.75} />
 						<span class="hidden sm:inline font-medium">PC</span>
+						{#if pendingPcApprovals > 0}
+							<span class="px-1.5 py-0.2 rounded-full bg-amber-600 text-white text-[10px] font-mono font-bold">
+								{pendingPcApprovals}
+							</span>
+						{/if}
 					</button>
 				{/if}
 
