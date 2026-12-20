@@ -2,7 +2,7 @@
   "name": "proxmox-codex-bridge",
   "displayName": "Proxmox Codex Bridge",
   "description": "Sidebar AI Chat & Multi-Agent Bridge for VS Code (KMITL GPU Models, OpenAI Codex, Dual & Consensus)",
-  "version": "1.11.0",
+  "version": "1.12.0",
   "publisher": "techasit5415",
   "engines": {
     "vscode": "^1.85.0"
@@ -50,6 +50,10 @@
       {
         "command": "proxmoxBridge.checkStatus",
         "title": "Proxmox Bridge: Check Server & Queue Status"
+      },
+      {
+        "command": "proxmoxBridge.switchServer",
+        "title": "Proxmox Bridge: Switch Server IP / URL"
       }
     ],
     "menus": {
@@ -66,8 +70,23 @@
       "properties": {
         "proxmoxBridge.baseUrl": {
           "type": "string",
-          "default": "http://192.168.5.159:3000",
+          "default": "http://192.168.1.254:3001",
           "description": "Base URL of the Proxmox Codex Bridge dashboard server"
+        },
+        "proxmoxBridge.savedUrls": {
+          "type": "array",
+          "default": [
+            { "label": "OPNsense Reverse Proxy", "url": "http://192.168.1.254:3001" },
+            { "label": "Proxmox LAN Direct", "url": "http://192.168.5.159:3000" }
+          ],
+          "description": "Saved Proxmox Bridge server endpoints for quick IP switching",
+          "items": {
+            "type": "object",
+            "properties": {
+              "label": { "type": "string" },
+              "url": { "type": "string" }
+            }
+          }
         },
         "proxmoxBridge.apiKey": {
           "type": "string",

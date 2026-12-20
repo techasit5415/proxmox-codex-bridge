@@ -26,11 +26,86 @@ interface BridgeConfig {
 function getConfig(): BridgeConfig {
 	const cfg = vscode.workspace.getConfiguration('proxmoxBridge');
 	return {
-		baseUrl: (cfg.get<string>('baseUrl') || 'http://192.168.5.159:3000').replace(/\/+$/, ''),
+		baseUrl: (cfg.get<string>('baseUrl') || 'http://192.168.1.254:3001').replace(/\/+$/, ''),
 		apiKey: (cfg.get<string>('apiKey') || '').trim(),
 		defaultWorkspace: (cfg.get<string>('defaultWorkspace') || 'auto-temp').trim(),
 		defaultProvider: (cfg.get<string>('defaultProvider') || 'smart').trim()
 	};
+}
+
+function formatHostLabel(rawUrl: string): string {
+	try {
+		const u = new URL(rawUrl);
+		return u.host || rawUrl;
+	} catch {
+		return rawUrl.replace(/^https?:\/\//i, '');
+	}
+}
+
+async function promptSwitchServerUrl(onSwitched?: (newUrl: string) => void): Promise<string | undefined> {
+	const cfg = vscode.workspace.getConfiguration('proxmoxBridge');
+	const currentUrl = getConfig().baseUrl;
+	const saved = cfg.get<Array<{ label: string; url: string }>>('savedUrls') || [
+		{ label: 'OPNsense Reverse Proxy', url: 'http://192.168.1.254:3001' },
+		{ label: 'Proxmox LAN Direct', url: 'http://192.168.5.159:3000' }
+	];
+
+	const picks: Array<vscode.QuickPickItem & { targetUrl?: string; isCustom?: boolean }> = saved.map((item) => {
+		const clean = item.url.replace(/\/+$/, '');
+		const active = clean === currentUrl;
+		return {
+			label: `${active ? '$(check) ' : '$(server) '}${item.label}`,
+			description: clean,
+			detail: active ? 'Current active server' : undefined,
+			targetUrl: clean
+		};
+	});
+
+	if (!saved.some((s) => s.url.replace(/\/+$/, '') === currentUrl)) {
+		picks.unshift({
+			label: '$(check) Current Server',
+			description: currentUrl,
+			targetUrl: currentUrl
+		});
+	}
+
+	picks.push({
+		label: '$(plus) Enter custom IP / URL...',
+		description: 'e.g. http://192.168.1.254:3001 or http://100.x.x.x:3000',
+		isCustom: true
+	});
+
+	const selected = await vscode.window.showQuickPick(picks, {
+		placeHolder: `Switch Proxmox Bridge Server (Current: ${currentUrl})`,
+		title: 'Proxmox Bridge — Switch Server IP / URL'
+	});
+	if (!selected) return undefined;
+
+	let nextUrl = selected.targetUrl || '';
+	if (selected.isCustom) {
+		const input = await vscode.window.showInputBox({
+			prompt: 'Enter Proxmox Bridge Server URL (include http:// or https://)',
+			value: currentUrl,
+			placeHolder: 'http://192.168.1.254:3001',
+			validateInput: (val) => {
+				const t = val.trim();
+				if (!/^https?:\/\/.+/i.test(t)) return 'URL must start with http:// or https://';
+				return null;
+			}
+		});
+		if (!input) return undefined;
+		nextUrl = input.trim().replace(/\/+$/, '');
+
+		if (!saved.some((s) => s.url.replace(/\/+$/, '') === nextUrl)) {
+			const updatedSaved = [...saved, { label: formatHostLabel(nextUrl), url: nextUrl }];
+			await cfg.update('savedUrls', updatedSaved, vscode.ConfigurationTarget.Global);
+		}
+	}
+
+	await cfg.update('baseUrl', nextUrl, vscode.ConfigurationTarget.Global);
+	vscode.window.showInformationMessage(`Proxmox Bridge switched to: ${nextUrl}`);
+	onSwitched?.(nextUrl);
+	return nextUrl;
 }
 
 function buildHeaders(apiKey: string): Record<string, string> {
@@ -114,6 +189,10 @@ class ProxmoxBridgeSidebarProvider implements vscode.WebviewViewProvider {
 		this._history = this._context.globalState.get<Array<{ role: 'user' | 'assistant'; text: string; meta?: string }>>('chatMessages', []);
 	}
 
+	public notifyServerChanged(newUrl: string) {
+		this._view?.webview.postMessage({ type: 'serverChanged', baseUrl: newUrl });
+	}
+
 	public resolveWebviewView(webviewView: vscode.WebviewView) {
 		this._view = webviewView;
 		webviewView.webview.options = { enableScripts: true };
@@ -143,9 +222,19 @@ class ProxmoxBridgeSidebarProvider implements vscode.WebviewViewProvider {
 					type: 'modelsLoaded',
 					selectedProvider: savedProvider,
 					kmitlModels,
-					savedMessages: this._history
+					savedMessages: this._history,
+					baseUrl: getConfig().baseUrl
 				});
 				pushActiveFile();
+			} else if (msg.type === 'switchServer') {
+				await promptSwitchServerUrl(async (newUrl) => {
+					const kmitlModels = await this._fetchKmitlModels();
+					webviewView.webview.postMessage({
+						type: 'serverChanged',
+						baseUrl: newUrl,
+						kmitlModels
+					});
+				});
 			} else if (msg.type === 'openHistory') {
 				try {
 					const cfg = getConfig();
@@ -560,6 +649,7 @@ class ProxmoxBridgeSidebarProvider implements vscode.WebviewViewProvider {
   <div class="top-strip">
     <span class="top-title">Chat</span>
     <div class="top-actions">
+      <button class="ghost-btn" id="serverBtn" title="สลับ IP / URL ของ Proxmox Bridge">🌐 Server</button>
       <button class="ghost-btn" id="historyBtn" title="เปิดประวัติแชทจาก Proxmox">🕒 History</button>
       <button class="ghost-btn" id="clearBtn" title="เริ่มแชทใหม่">+ New</button>
     </div>
@@ -611,8 +701,20 @@ class ProxmoxBridgeSidebarProvider implements vscode.WebviewViewProvider {
     const slashBtn = document.getElementById('slashBtn');
     const slashMenu = document.getElementById('slashMenu');
     const attachedBar = document.getElementById('attachedBar');
+    const serverBtn = document.getElementById('serverBtn');
     const historyBtn = document.getElementById('historyBtn');
     const clearBtn = document.getElementById('clearBtn');
+
+    function updateServerBtnLabel(url) {
+      if (!serverBtn || !url) return;
+      const host = String(url).replace(/^https?:\\/\\//i, '').replace(/\\/+$/, '');
+      serverBtn.textContent = '🌐 ' + host;
+      serverBtn.title = 'Server: ' + url + ' (คลิกเพื่อสลับ IP)';
+    }
+
+    serverBtn.addEventListener('click', () => {
+      vscode.postMessage({ type: 'switchServer' });
+    });
 
     historyBtn.addEventListener('click', () => {
       vscode.postMessage({ type: 'openHistory' });
@@ -934,6 +1036,7 @@ class ProxmoxBridgeSidebarProvider implements vscode.WebviewViewProvider {
     window.addEventListener('message', (event) => {
       const msg = event.data;
       if (msg.type === 'modelsLoaded') {
+        if (msg.baseUrl) updateServerBtnLabel(msg.baseUrl);
         if (Array.isArray(msg.kmitlModels) && msg.kmitlModels.length > 0) {
           const grp = document.createElement('optgroup');
           grp.label = 'KMITL AI GPU (Live)';
@@ -955,6 +1058,9 @@ class ProxmoxBridgeSidebarProvider implements vscode.WebviewViewProvider {
       } else if (msg.type === 'loadMessages' && Array.isArray(msg.messages)) {
         messagesEl.innerHTML = '';
         msg.messages.forEach((m) => addMsg(m.role === 'user' ? 'user' : 'ai', m.text, m.meta));
+      } else if (msg.type === 'serverChanged') {
+        if (msg.baseUrl) updateServerBtnLabel(msg.baseUrl);
+        statusEl.textContent = 'Switched server → ' + (msg.baseUrl || '');
       } else if (msg.type === 'activeFileChanged') {
         activeFile = msg.file || null;
         renderAttachedChips();
@@ -1034,7 +1140,13 @@ export function activate(context: vscode.ExtensionContext) {
 		}
 	});
 
-	context.subscriptions.push(openSidebarCmd, sendSelectionCmd, askWorkspaceCmd, checkStatusCmd);
+	const switchServerCmd = vscode.commands.registerCommand('proxmoxBridge.switchServer', async () => {
+		await promptSwitchServerUrl((newUrl) => {
+			sidebarProvider.notifyServerChanged(newUrl);
+		});
+	});
+
+	context.subscriptions.push(openSidebarCmd, sendSelectionCmd, askWorkspaceCmd, checkStatusCmd, switchServerCmd);
 }
 
 export function deactivate() {}

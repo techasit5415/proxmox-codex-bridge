@@ -30,8 +30,12 @@ def log_print(*args, **kwargs):
     print(*args, **kwargs)
 
 
+def get_config_path() -> str:
+    return os.path.expanduser("~/.gemini/config/bridge_config.json")
+
+
 def load_saved_config():
-    cfg_path = os.path.expanduser("~/.gemini/config/bridge_config.json")
+    cfg_path = get_config_path()
     if os.path.isfile(cfg_path):
         try:
             with open(cfg_path, 'r', encoding='utf-8') as f:
@@ -39,6 +43,27 @@ def load_saved_config():
         except Exception:
             pass
     return {}
+
+
+def save_bridge_url(new_url: str) -> str:
+    clean = new_url.strip().rstrip("/")
+    if not clean.startswith("http://") and not clean.startswith("https://"):
+        clean = "http://" + clean
+    if clean.endswith("/api/task"):
+        clean = clean[:-len("/api/task")]
+    cfg = load_saved_config()
+    cfg["bridge_url"] = clean
+    saved = cfg.get("saved_urls")
+    if not isinstance(saved, list):
+        saved = ["http://192.168.1.254:3001", "http://192.168.5.159:3000"]
+    if clean not in saved:
+        saved.append(clean)
+    cfg["saved_urls"] = saved
+    cfg_path = get_config_path()
+    os.makedirs(os.path.dirname(cfg_path), exist_ok=True)
+    with open(cfg_path, 'w', encoding='utf-8') as f:
+        json.dump(cfg, f, indent=2, ensure_ascii=False)
+    return clean
 
 
 _saved_cfg = load_saved_config()
@@ -274,10 +299,36 @@ def main():
     parser.add_argument("--file", "-f", action="append", default=[], help="Attach real local file(s) (PDF, DOCX, Images, Code) to upload to Proxmox Bridge (can be specified multiple times)")
     parser.add_argument("--workspace", default="temp", help="Target workspace or 'temp' for auto temp")
     parser.add_argument("--sync", action="store_true", help="Run synchronously without Redis queue")
-    parser.add_argument("--url", default=DEFAULT_BRIDGE_URL, help="Custom Proxmox Bridge Task URL (default: http://192.168.5.159:3000/api/task or PROXMOX_BRIDGE_URL)")
-    parser.add_argument("prompt", help="The prompt / instruction to send (or path to text file)")
+    parser.add_argument("--url", default=DEFAULT_BRIDGE_URL, help="Custom Proxmox Bridge Task URL for this run (e.g. http://192.168.1.254:3001)")
+    parser.add_argument("--set-url", dest="set_url", default="", help="Persist a new default Proxmox Bridge IP/URL into ~/.gemini/config/bridge_config.json")
+    parser.add_argument("--list-urls", dest="list_urls", action="store_true", help="List current and saved Proxmox Bridge URLs")
+    parser.add_argument("prompt", nargs="?", default="", help="The prompt / instruction to send (or path to text file)")
 
     args = parser.parse_args()
+
+    if args.set_url:
+        saved_url = save_bridge_url(args.set_url)
+        log_print(f"[Proxmox Bridge] Active server URL switched & saved: {saved_url}")
+        if not args.prompt:
+            return
+        args.url = saved_url + "/api/task"
+
+    if args.list_urls:
+        cfg = load_saved_config()
+        current = get_base_url(DEFAULT_BRIDGE_URL)
+        saved = cfg.get("saved_urls") or [current]
+        log_print(f"Active Bridge URL: {current}")
+        log_print("Saved URLs:")
+        for u in saved:
+            marker = "*" if u.rstrip("/") == current.rstrip("/") else " "
+            log_print(f"  [{marker}] {u}")
+        return
+
+    if not args.prompt:
+        parser.error("prompt is required unless --set-url or --list-urls is specified")
+
+    if not args.url.endswith("/api/task"):
+        args.url = args.url.rstrip("/") + "/api/task"
 
     provider = "both"
     if args.consensus:
