@@ -33,6 +33,8 @@ export const POST: RequestHandler = async ({ request, url }) => {
 
 		const isSync = url.searchParams.get('sync') === 'true';
 
+		const safeParentTaskId = typeof parentTaskId === 'string' && parentTaskId.trim() ? parentTaskId.trim() : undefined;
+
 		// If caller explicitly requested synchronous execution (e.g. legacy script)
 		if (isSync) {
 			const id = `task_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
@@ -43,7 +45,7 @@ export const POST: RequestHandler = async ({ request, url }) => {
 				prompt,
 				branch,
 				provider,
-				parentTaskId: parentTaskId?.trim() || undefined,
+				parentTaskId: safeParentTaskId,
 				attachments: stagedAttachments.length > 0 ? stagedAttachments : undefined,
 				status: 'running',
 				createdAt: Date.now()
@@ -58,7 +60,7 @@ export const POST: RequestHandler = async ({ request, url }) => {
 			prompt,
 			provider,
 			branch,
-			parentTaskId: parentTaskId?.trim() || undefined,
+			parentTaskId: safeParentTaskId,
 			attachments
 		});
 

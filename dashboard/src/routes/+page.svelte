@@ -524,7 +524,8 @@
 		if (!prompt.trim() || isExecuting) return;
 		isExecuting = true;
 		lastError = null;
-		const parentId = explicitParentId || followUpParent?.id;
+		const safeExplicitParent = typeof explicitParentId === 'string' && explicitParentId.trim() ? explicitParentId.trim() : undefined;
+		const parentId = safeExplicitParent || followUpParent?.id;
 		if (!parentId) {
 			selectedTaskId = null;
 			sessionThread = [];
@@ -828,7 +829,7 @@
 				{isExecuting} 
 				{showQuickCommand}
 				onToggleQuickCommand={() => (showQuickCommand = !showQuickCommand)}
-				onExecute={executeTask} 
+				onExecute={() => executeTask()}
 				onClearSelected={clearSelectedTask}
 				onSelectWorkspace={selectWorkspace}
 			/>
