@@ -2,15 +2,9 @@
 	import {
 		Brain,
 		Search,
-		Copy,
-		Check,
-		FileCode,
 		Download,
 		ShieldCheck,
 		ShieldAlert,
-		Sparkles,
-		Clock,
-		ArrowRight,
 		Send,
 		MessageSquarePlus,
 		CornerDownRight,
@@ -27,15 +21,17 @@
 		TaskBadgeType,
 		ResultsActiveTab
 	} from '../types';
-	import { fmtTokens, getNetTokens, extractThoughtAndBody } from '../types';
+	import { extractThoughtAndBody } from '../types';
 	import DualCompareView from './DualCompareView.svelte';
 	import SingleResultView from './SingleResultView.svelte';
 	import ConsensusView from './ConsensusView.svelte';
 	import DiffViewer from './DiffViewer.svelte';
 	import GitActionsBar from './GitActionsBar.svelte';
-	import MarkdownRenderer from './MarkdownRenderer.svelte';
 	import WorkspaceFilesTab from './WorkspaceFilesTab.svelte';
 	import LiveStreamPanel from './LiveStreamPanel.svelte';
+	import SessionHistoryBubbles from './SessionHistoryBubbles.svelte';
+	import EmptyStarterView from './EmptyStarterView.svelte';
+	import TestEvidenceView from './TestEvidenceView.svelte';
 
 	interface Props {
 		singleResult: TaskResult | null;
@@ -217,43 +213,6 @@
 		followUpInput = '';
 		onFollowUp(msg);
 	}
-
-	const quickStarters: Array<{
-		title: string;
-		desc: string;
-		badge: string;
-		provider: ProviderMode;
-		prompt: string;
-	}> = [
-		{
-			title: 'วิเคราะห์ร่วม 3 โมเดล (Consensus)',
-			desc: 'Codex และ Local GPU เสนอแนวทาง สลับกันตรวจแล้วสังเคราะห์ทางออกที่ดีที่สุด',
-			badge: 'Consensus',
-			provider: 'consensus',
-			prompt: 'ช่วยออกแบบสถาปัตยกรรมและแนวทางปรับปรุงระบบสำหรับ: '
-		},
-		{
-			title: 'วิเคราะห์คลังโค้ด GitHub อัตโนมัติ',
-			desc: 'ระบุลิงก์ GitHub เพื่อให้ระบบโคลนโค้ดและดึงโครงสร้างไฟล์ให้โมเดลตรวจสอบ',
-			badge: 'GitHub',
-			provider: 'deepseek',
-			prompt: 'ช่วยวิเคราะห์โครงสร้างโปรเจกต์ จุดเด่น และสิ่งที่ควรปรับปรุงของ https://github.com/'
-		},
-		{
-			title: 'สืบค้นข้อมูลจากเว็บสด',
-			desc: 'ค้นหาข้อมูลล่าสุดจากอินเทอร์เน็ตและสรุปวิเคราะห์เป็นภาษาไทยที่อ่านง่าย',
-			badge: 'Web Search',
-			provider: 'deepseek',
-			prompt: 'ค้นหาข้อมูลล่าสุดจากอินเทอร์เน็ตเกี่ยวกับ: '
-		},
-		{
-			title: 'ตรวจโค้ดและบั๊กแบบ Dual Compare',
-			desc: 'รัน Codex และ DeepSeek พร้อมกันใน Git Worktree แยกกันเพื่อเทียบผลลัพธ์',
-			badge: 'Dual',
-			provider: 'both',
-			prompt: 'ช่วยตรวจสอบโค้ดในโปรเจกต์นี้ หาช่องโหว่หรือบั๊ก และเสนอแนวทางแก้ไข'
-		}
-	];
 
 	function getCurrentDiff(): string {
 		if (consensusResult) return consensusResult.finalSolution?.diff || '';
@@ -527,50 +486,7 @@
 		class="p-5 sm:p-6 overflow-y-auto overscroll-contain flex-1 text-[14px] leading-relaxed bg-white"
 	>
 		{#if activeTab === 'thoughts'}
-			{#if sessionThread.length > 1}
-				<div class="mb-5 space-y-3.5 pb-5 border-b border-slate-100">
-					<div class="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-						<span>Session History ({sessionThread.length} turns)</span>
-					</div>
-					{#each sessionThread.slice(0, -1) as turn, idx (turn.id)}
-						{@const turnParsed = extractThoughtAndBody(turn.logs || '')}
-						<div class="space-y-2 animate-float-in">
-							<!-- User Message Bubble -->
-							<div class="flex justify-end">
-								<div class="max-w-[85%] rounded-2xl rounded-tr-sm bg-indigo-50 border border-indigo-100 px-4 py-2.5 text-[14.5px] text-slate-900 whitespace-pre-wrap">
-									<div class="text-[10px] font-mono text-indigo-500 mb-0.5">Turn {idx + 1} · You</div>
-									{turn.prompt}
-								</div>
-							</div>
-							<!-- Assistant Reply Bubble -->
-							<div class="max-w-[95%] rounded-2xl rounded-tl-sm bg-slate-50/80 border border-slate-200/80 px-4 py-3 text-slate-800">
-								<div class="flex items-center justify-between text-[10px] font-mono text-slate-400 mb-1">
-									<span>{turn.provider}</span>
-									<span>{fmtTokens(getNetTokens(turn.tokens))} net</span>
-								</div>
-								<MarkdownRenderer content={turn.answer || turnParsed.body || '(No response body)'} class="text-[14.5px]" />
-								{#if turn.generatedImages && turn.generatedImages.length > 0}
-									<div class="mt-2.5 grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-										{#each turn.generatedImages as imgUrl (imgUrl)}
-											<a href={imgUrl} target="_blank" rel="noreferrer" class="block rounded-xl border border-slate-200 bg-white p-1.5 hover:border-indigo-300 transition-colors">
-												<img src={imgUrl} alt="Generated" loading="lazy" class="max-h-60 w-auto mx-auto rounded-lg object-contain" />
-											</a>
-										{/each}
-									</div>
-								{/if}
-							</div>
-						</div>
-					{/each}
-					{#if sessionThread.at(-1)?.prompt}
-						<div class="flex justify-end pt-1">
-							<div class="max-w-[85%] rounded-2xl rounded-tr-sm bg-indigo-600 text-white px-4 py-2.5 text-[14.5px] whitespace-pre-wrap shadow-xs">
-								<div class="text-[10px] font-mono text-indigo-200 mb-0.5">Turn {sessionThread.length} · You</div>
-								{sessionThread.at(-1)?.prompt}
-							</div>
-						</div>
-					{/if}
-				</div>
-			{/if}
+			<SessionHistoryBubbles {sessionThread} />
 
 			{#if consensusResult}
 				<ConsensusView consensus={consensusResult} />
@@ -587,60 +503,7 @@
 			{:else if terminalLogs}
 				<pre class="text-xs font-mono text-slate-700 bg-slate-50 border border-slate-200/80 rounded-xl p-4 whitespace-pre-wrap overflow-x-auto">{terminalLogs}</pre>
 			{:else if !isExecuting}
-				<!-- Clean Executive Empty State -->
-				<div class="max-w-2xl mx-auto py-8 flex flex-col gap-7 animate-float-in">
-					<div class="text-center space-y-2">
-						<div class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-indigo-50 text-indigo-700 text-[11px] font-medium border border-indigo-100">
-							<Sparkles class="size-3" />
-							<span>Multi-Agent Workspace</span>
-						</div>
-						<h2 class="text-xl font-semibold text-slate-900 tracking-tight">วันนี้อยากให้ช่วยอะไรครับ?</h2>
-						<p class="text-xs text-slate-500">เลือกเทมเพลตด้านล่าง หรือพิมพ์คำสั่งในช่อง Prompt ด้านบนได้เลย</p>
-					</div>
-
-					<div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-						{#each quickStarters as s (s.title)}
-							<button
-								type="button"
-								onclick={() => onApplyStarter?.(s.prompt, s.provider)}
-								class="tactile-btn group text-left p-4 rounded-2xl border border-slate-200/90 bg-white hover:border-indigo-300 hover:shadow-md hover:shadow-indigo-950/[0.04] transition-all cursor-pointer flex flex-col gap-2"
-							>
-								<div class="flex items-center justify-between">
-									<span class="text-[10px] font-mono font-medium px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 group-hover:bg-indigo-50 group-hover:text-indigo-700 transition-colors">
-										{s.badge}
-									</span>
-									<ArrowRight class="size-3.5 text-slate-300 group-hover:text-indigo-500 group-hover:translate-x-0.5 transition-all" />
-								</div>
-								<div class="text-[13px] font-semibold text-slate-800">{s.title}</div>
-								<div class="text-xs text-slate-500 leading-relaxed">{s.desc}</div>
-							</button>
-						{/each}
-					</div>
-
-					{#if recentHistory.length > 0 && onSelectHistoryTask}
-						<div class="space-y-2.5">
-							<div class="flex items-center gap-1.5 text-xs font-medium text-slate-500">
-								<Clock class="size-3.5" />
-								<span>งานล่าสุด</span>
-							</div>
-							<div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
-								{#each recentHistory.slice(0, 4) as item (item.id)}
-									<button
-										type="button"
-										onclick={() => onSelectHistoryTask(item)}
-										class="tactile-btn text-left p-3 rounded-xl border border-slate-200/80 bg-slate-50/50 hover:bg-white hover:border-slate-300 transition-all cursor-pointer flex flex-col gap-1"
-									>
-										<div class="text-xs font-medium text-slate-800 line-clamp-1">{item.prompt}</div>
-										<div class="text-[10px] font-mono text-slate-400 flex items-center justify-between">
-											<span>{item.provider}</span>
-											<span>{fmtTokens(getNetTokens(item.tokens))} net</span>
-										</div>
-									</button>
-								{/each}
-							</div>
-						</div>
-					{/if}
-				</div>
+				<EmptyStarterView {recentHistory} {onApplyStarter} {onSelectHistoryTask} />
 			{/if}
 
 			{#if isExecuting}
@@ -682,33 +545,7 @@
 
 		<!-- TESTS TAB -->
 		{:else if activeTab === 'tests'}
-			{@const evidence = getTestEvidence()}
-			{#if evidence?.ran}
-				<div class="space-y-4">
-					<div class="p-4 rounded-2xl border flex items-center gap-3 {evidence.passed ? 'bg-emerald-50/70 border-emerald-200 text-emerald-900' : 'bg-rose-50/70 border-rose-200 text-rose-900'}">
-						{#if evidence.passed}
-							<ShieldCheck class="size-5 text-emerald-600 shrink-0" />
-							<div>
-								<div class="font-semibold text-sm">
-									{evidence.type === 'syntax_check' ? 'Syntax Verification Passed' : 'Test Suite Passed'}
-								</div>
-								<div class="text-xs opacity-80">Command: <code class="font-mono">{evidence.testCmd}</code></div>
-							</div>
-						{:else}
-							<ShieldAlert class="size-5 text-rose-600 shrink-0" />
-							<div>
-								<div class="font-semibold text-sm">
-									{evidence.type === 'syntax_check' ? 'Syntax Errors Detected' : 'Test Suite Failed'}
-								</div>
-								<div class="text-xs opacity-80">Command: <code class="font-mono">{evidence.testCmd}</code></div>
-							</div>
-						{/if}
-					</div>
-					<pre class="p-4 bg-slate-50 rounded-xl border border-slate-200 text-xs font-mono text-slate-700 whitespace-pre-wrap max-h-96 overflow-y-auto">{evidence.output || '(No output)'}</pre>
-				</div>
-			{:else}
-				<div class="text-xs text-slate-400 py-10 text-center">ไม่มีผลรัน Test Gate สำหรับงานนี้</div>
-			{/if}
+			<TestEvidenceView evidence={getTestEvidence()} />
 
 		<!-- RAW LOGS TAB -->
 		{:else if activeTab === 'logs'}

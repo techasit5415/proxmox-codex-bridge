@@ -31,13 +31,15 @@
 	import SchedulesModal from '../lib/components/SchedulesModal.svelte';
 	import RemotePcModal from '../lib/components/RemotePcModal.svelte';
 	import QuotaModal from '../lib/components/QuotaModal.svelte';
+	import PcApprovalBanner from '../lib/components/PcApprovalBanner.svelte';
+	import ErrorBanner from '../lib/components/ErrorBanner.svelte';
 	import { toast } from '../lib/toast.svelte';
 
 	let { data }: { data: PageData } = $props();
 
 	// State: Default to 'all' (Unselected / Auto-Temp mode) — NEVER auto-select first workspace on refresh!
 	let status = $state<SystemStatus | null>(null);
-	let workspaces = $state<string[]>(data.workspaces || []);
+	let workspaces = $state<string[]>([]);
 	let activeWs = $state<string>('all');
 	let wsDetails = $state<WorkspaceDetails | null>(null);
 	let models = $state<AIModelConfig[]>([]);
@@ -89,7 +91,7 @@
 	}
 
 	// History state
-	let history = $state<TaskRecord[]>(data.history || []);
+	let history = $state<TaskRecord[]>([]);
 	let selectedTaskId = $state<string | null>(null);
 	let isLoadingHistory = $state<boolean>(false);
 
@@ -948,73 +950,23 @@
 				/>
 			{/if}
 
-			{#if pendingPcApprovals.length > 0}
-				<div class="rounded-2xl border border-amber-300 bg-amber-50 px-4 py-3 space-y-2.5 animate-float-in shadow-xs">
-					<div class="text-xs font-semibold text-amber-900">
-						Approval Gate: มีคำสั่งเสี่ยงปานกลางรออนุมัติก่อนรันบน Windows PC ({pendingPcApprovals.length})
-					</div>
-					{#each pendingPcApprovals as ap (ap.approvalId)}
-						<div class="p-2.5 rounded-xl bg-white border border-amber-200 flex items-center justify-between gap-3 flex-wrap">
-							<div class="min-w-0 flex-1">
-								<div class="text-[11px] text-amber-800">{ap.reason} · <span class="font-mono">{ap.hostname}</span> ({ap.requestedBy})</div>
-								<code class="block mt-1 text-xs font-mono text-slate-900 break-all">{ap.command}</code>
-							</div>
-							<div class="flex items-center gap-1.5 shrink-0">
-								<button
-									type="button"
-									onclick={async () => {
-										const r = await fetch('/api/pc-agent/approvals', {
-											method: 'POST',
-											headers: { 'Content-Type': 'application/json' },
-											body: JSON.stringify({ approvalId: ap.approvalId, decision: 'approve' })
-										});
-										if (r.ok) {
-											toast.success('อนุมัติคำสั่ง PC แล้ว', ap.command.slice(0, 80));
-											pendingPcApprovals = pendingPcApprovals.filter((x) => x.approvalId !== ap.approvalId);
-										}
-									}}
-									class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-medium cursor-pointer"
-								>
-									Approve
-								</button>
-								<button
-									type="button"
-									onclick={async () => {
-										const r = await fetch('/api/pc-agent/approvals', {
-											method: 'POST',
-											headers: { 'Content-Type': 'application/json' },
-											body: JSON.stringify({ approvalId: ap.approvalId, decision: 'reject' })
-										});
-										if (r.ok) {
-											toast.info('ปฏิเสธคำสั่ง PC แล้ว', ap.command.slice(0, 80));
-											pendingPcApprovals = pendingPcApprovals.filter((x) => x.approvalId !== ap.approvalId);
-										}
-									}}
-									class="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-medium cursor-pointer"
-								>
-									Reject
-								</button>
-							</div>
-						</div>
-					{/each}
-				</div>
-			{/if}
+			<PcApprovalBanner
+				approvals={pendingPcApprovals}
+				onDecision={async (approvalId, decision, command) => {
+					const r = await fetch('/api/pc-agent/approvals', {
+						method: 'POST',
+						headers: { 'Content-Type': 'application/json' },
+						body: JSON.stringify({ approvalId, decision })
+					});
+					if (r.ok) {
+						if (decision === 'approve') toast.success('อนุมัติคำสั่ง PC แล้ว', command.slice(0, 80));
+						else toast.info('ปฏิเสธคำสั่ง PC แล้ว', command.slice(0, 80));
+						pendingPcApprovals = pendingPcApprovals.filter((x) => x.approvalId !== approvalId);
+					}
+				}}
+			/>
 
-			{#if lastError}
-				<div class="rounded-2xl border border-rose-300 bg-rose-50 px-4 py-3 flex items-start justify-between gap-3 animate-float-in">
-					<div class="min-w-0 flex-1">
-						<div class="text-xs font-semibold text-rose-900">{lastError.title}</div>
-						<pre class="mt-1 text-xs font-mono text-rose-800 whitespace-pre-wrap break-words max-h-36 overflow-y-auto select-text">{lastError.detail}</pre>
-					</div>
-					<button
-						type="button"
-						onclick={() => (lastError = null)}
-						class="text-xs px-2 py-1 rounded-lg bg-white border border-rose-200 text-rose-700 hover:bg-rose-100 cursor-pointer shrink-0"
-					>
-						ปิด
-					</button>
-				</div>
-			{/if}
+			<ErrorBanner error={lastError} onDismiss={() => (lastError = null)} />
 
 			<ResultsViewer 
 				{singleResult} 
