@@ -278,6 +278,81 @@ function addRecordedTokens(...parts: Array<TokenUsage | undefined>): TokenUsage 
 	);
 }
 
+function extractImagesFromCodexEvent(event: any, runDir: string, savedFiles: string[]): void {
+	if (!event || typeof event !== 'object') return;
+	const outDir = path.join(runDir, 'generated_images');
+	const saveBase64 = (b64Raw: string, extHint = 'png') => {
+		const cleanB64 = b64Raw.includes(',') ? b64Raw.split(',').pop() || '' : b64Raw;
+		if (cleanB64.length < 120) return;
+		try {
+			const buf = Buffer.from(cleanB64, 'base64');
+			if (buf.length < 100) return;
+			// Detect real image magic bytes (PNG, JPEG, WEBP, GIF)
+			let ext = extHint;
+			if (buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47) ext = 'png';
+			else if (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) ext = 'jpg';
+			else if (buf.subarray(0, 4).toString('ascii') === 'RIFF' && buf.subarray(8, 12).toString('ascii') === 'WEBP') ext = 'webp';
+			else if (buf.subarray(0, 3).toString('ascii') === 'GIF') ext = 'gif';
+			else return; // Not a valid image binary
+
+			fs.mkdirSync(outDir, { recursive: true });
+			const fname = `codex_img_${Date.now()}_${savedFiles.length + 1}.${ext}`;
+			fs.writeFileSync(path.join(outDir, fname), buf);
+			savedFiles.push(`generated_images/${fname}`);
+		} catch {}
+	};
+
+	const copyLocalImg = (srcPath: string) => {
+		try {
+			if (!srcPath || !/\.(png|jpe?g|webp|gif|svg)$/i.test(srcPath)) return;
+			if (!fs.existsSync(srcPath) || !fs.statSync(srcPath).isFile()) return;
+			fs.mkdirSync(outDir, { recursive: true });
+			const base = path.basename(srcPath);
+			const dest = path.join(outDir, base);
+			if (path.resolve(srcPath) !== path.resolve(dest)) {
+				fs.copyFileSync(srcPath, dest);
+			}
+			savedFiles.push(`generated_images/${base}`);
+		} catch {}
+	};
+
+	const walkObj = (node: any, parentHint = '', depth = 0) => {
+		if (!node || depth > 6) return;
+		if (typeof node === 'string') {
+			const dataUri = node.match(/^data:image\/(png|jpeg|jpg|webp|gif);base64,([A-Za-z0-9+/=\s]+)$/i);
+			if (dataUri) {
+				saveBase64(dataUri[2].replace(/\s+/g, ''), dataUri[1].toLowerCase() === 'jpeg' ? 'jpg' : dataUri[1].toLowerCase());
+				return;
+			}
+			if (
+				/image|b64|result|revised|png|jpeg|webp/i.test(parentHint) &&
+				node.length > 500 &&
+				/^[A-Za-z0-9+/=\r\n]+$/.test(node.slice(0, 200))
+			) {
+				saveBase64(node.replace(/\s+/g, ''));
+				return;
+			}
+			if (node.startsWith('/') && /\.(png|jpe?g|webp|gif|svg)$/i.test(node) && node.length < 400) {
+				copyLocalImg(node);
+			}
+			return;
+		}
+		if (Array.isArray(node)) {
+			for (const el of node) walkObj(el, parentHint, depth + 1);
+			return;
+		}
+		if (typeof node === 'object') {
+			const nodeType = typeof node.type === 'string' ? node.type : '';
+			const nextHint = nodeType ? `${parentHint}:${nodeType}` : parentHint;
+			for (const [k, v] of Object.entries(node)) {
+				walkObj(v, `${nextHint}.${k}`, depth + 1);
+			}
+		}
+	};
+
+	walkObj(event);
+}
+
 async function execMeteredCodex(
 	runDir: string,
 	prompt: string,
@@ -310,9 +385,14 @@ async function execMeteredCodex(
 								emit({ type: 'token', provider: 'codex', channel: 'thinking', chunk: `[Files] ${paths}\n` });
 							} else if (item.type === 'agent_message' && item.text) {
 								emit({ type: 'token', provider: 'codex', channel: 'content', chunk: `${item.text}\n` });
+							} else if (String(item.type || '').toLowerCase().includes('image')) {
+								emit({ type: 'stage', stage: 'Codex generated an image...' });
+								emit({ type: 'token', provider: 'codex', channel: 'thinking', chunk: `[Image Generated] (${item.type})\n` });
 							}
 						} else if (ev.type === 'item.started' && item?.type === 'command_execution' && item.command) {
 							emit({ type: 'stage', stage: `Codex running: ${String(item.command).slice(0, 60)}...` });
+						} else if (ev.type === 'item.started' && String(item?.type || '').toLowerCase().includes('image')) {
+							emit({ type: 'stage', stage: 'Codex generating image...' });
 						}
 					} catch {}
 				}
@@ -321,20 +401,27 @@ async function execMeteredCodex(
 
 	let answer = '';
 	const usage: TokenUsage[] = [];
+	const extractedImages: string[] = [];
+	const eventSummaryLines: string[] = [];
 	for (const line of stdout.split('\n')) {
+		if (!line.trim()) continue;
 		try {
 			const event = JSON.parse(line);
+			extractImagesFromCodexEvent(event, runDir, extractedImages);
 			if (event.type === 'item.completed' && event.item?.type === 'agent_message') {
 				answer = event.item.text || answer;
+			} else if (event.type === 'item.completed' && event.item?.type && event.item.type !== 'reasoning') {
+				eventSummaryLines.push(`[codex:${event.item.type}] keys=${Object.keys(event.item).join(',')}`);
 			}
 			if (event.type === 'turn.completed' && Number.isFinite(event.usage?.input_tokens) && Number.isFinite(event.usage?.output_tokens)) {
 				usage.push(recordedTokens(event.usage.input_tokens, event.usage.output_tokens, event.usage.cached_input_tokens || 0));
 			}
 		} catch {}
 	}
+	const metaLog = eventSummaryLines.length > 0 ? `\n\n${eventSummaryLines.join('\n')}` : '';
 	return {
 		answer,
-		logs: [answer || stdout, stderr].filter(Boolean).join('\n').trim(),
+		logs: [answer || stdout, stderr].filter(Boolean).join('\n').trim() + (extractedImages.length === 0 ? metaLog : ''),
 		tokens: addRecordedTokens(...usage)
 	};
 }

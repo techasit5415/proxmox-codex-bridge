@@ -425,6 +425,15 @@
 									<span>{fmtTokens(getNetTokens(turn.tokens))} net</span>
 								</div>
 								<MarkdownRenderer content={turn.answer || turnParsed.body || '(No response body)'} class="text-[14.5px]" />
+								{#if turn.generatedImages && turn.generatedImages.length > 0}
+									<div class="mt-2.5 grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+										{#each turn.generatedImages as imgUrl (imgUrl)}
+											<a href={imgUrl} target="_blank" rel="noreferrer" class="block rounded-xl border border-slate-200 bg-white p-1.5 hover:border-indigo-300 transition-colors">
+												<img src={imgUrl} alt="Generated" loading="lazy" class="max-h-60 w-auto mx-auto rounded-lg object-contain" />
+											</a>
+										{/each}
+									</div>
+								{/if}
 							</div>
 						</div>
 					{/each}
