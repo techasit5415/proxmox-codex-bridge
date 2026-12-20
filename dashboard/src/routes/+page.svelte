@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
+	import { goto } from '$app/navigation';
 	import type { PageData } from './$types';
 	import type { 
 		SystemStatus, 
@@ -7,7 +8,6 @@
 		TaskRecord, 
 		TaskResult, 
 		ConsensusData,
-		TokenStats,
 		AIModelConfig,
 		TaskJobData,
 		TaskAttachmentInput,
@@ -15,22 +15,14 @@
 		TaskBadgeType
 	} from '../lib/types';
 
-	import Header from '../lib/components/Header.svelte';
 	import WorkspaceSidebar from '../lib/components/WorkspaceSidebar.svelte';
 	import HistorySidebar from '../lib/components/HistorySidebar.svelte';
 	import QuickCommand from '../lib/components/QuickCommand.svelte';
 	import TaskInput from '../lib/components/TaskInput.svelte';
 	import ResultsViewer from '../lib/components/ResultsViewer.svelte';
 	import CloneModal from '../lib/components/CloneModal.svelte';
-	import SettingsModal from '../lib/components/SettingsModal.svelte';
 	import QueueModal from '../lib/components/QueueModal.svelte';
-	import AnalyticsModal from '../lib/components/AnalyticsModal.svelte';
 	import FollowUpBanner from '../lib/components/FollowUpBanner.svelte';
-	import ToastStack from '../lib/components/ToastStack.svelte';
-	import MetricsModal from '../lib/components/MetricsModal.svelte';
-	import SchedulesModal from '../lib/components/SchedulesModal.svelte';
-	import RemotePcModal from '../lib/components/RemotePcModal.svelte';
-	import QuotaModal from '../lib/components/QuotaModal.svelte';
 	import PcApprovalBanner from '../lib/components/PcApprovalBanner.svelte';
 	import ErrorBanner from '../lib/components/ErrorBanner.svelte';
 	import { toast } from '../lib/toast.svelte';
@@ -43,14 +35,7 @@
 	let activeWs = $state<string>('all');
 	let wsDetails = $state<WorkspaceDetails | null>(null);
 	let models = $state<AIModelConfig[]>([]);
-	let showSettingsModal = $state<boolean>(false);
 	let showQueueModal = $state<boolean>(false);
-	let showAnalyticsModal = $state<boolean>(false);
-	let showMetricsModal = $state<boolean>(false);
-	let showSchedulesModal = $state<boolean>(false);
-	let showRemotePcModal = $state<boolean>(false);
-	let showQuotaModal = $state<boolean>(false);
-	let codexRemainingPct = $state<number | null>(null);
 	let showQuickCommand = $state<boolean>(false);
 	let pendingPcApprovals = $state<
 		Array<{
@@ -108,7 +93,6 @@
 	let dualCodex = $state<TaskResult | null>(null);
 	let dualDeepSeek = $state<TaskResult | null>(null);
 	let consensusResult = $state<ConsensusData | null>(null);
-	let tokenStats = $state<TokenStats | null>(null);
 
 	// Modal
 	let showCloneModal = $state<boolean>(false);
@@ -123,7 +107,6 @@
 			const res = await fetch('/api/status');
 			if (res.ok) {
 				status = await res.json();
-				if (status?.tokens && !selectedTaskId) tokenStats = status.tokens;
 			}
 		} catch (e) {
 			console.error(e);
@@ -336,20 +319,6 @@
 
 		taskBadge = 'Loaded from History';
 		taskBadgeType = 'idle';
-
-		if (fullItem.tokens) {
-			const tot = fullItem.tokens.total_tokens || 0;
-			const cached = fullItem.tokens.cached_input_tokens || 0;
-			tokenStats = {
-				totalTokens: tot,
-				netTokens: fullItem.tokens.net_tokens ?? Math.max(0, tot - cached),
-				inputTokens: fullItem.tokens.input_tokens || 0,
-				cachedTokens: cached,
-				outputTokens: fullItem.tokens.output_tokens || 0,
-				sessionCount: history.length,
-				latest: fullItem.tokens
-			};
-		}
 	}
 
 	function clearSelectedTask() {
@@ -547,7 +516,7 @@
 		if (/^\/pc(\s|$)/i.test(trimmedPrompt)) {
 			const pcCmd = trimmedPrompt.replace(/^\/pc\s*/i, '').trim();
 			if (!pcCmd) {
-				showRemotePcModal = true;
+				goto('/pc');
 				return;
 			}
 			isExecuting = true;
@@ -800,19 +769,6 @@
 		}
 		if (data.history && data.history.length > 0) {
 			history = data.history;
-			if (data.history[0]?.tokens) {
-				const tot = data.history[0].tokens.total_tokens || 0;
-				const cached = data.history[0].tokens.cached_input_tokens || 0;
-				tokenStats = {
-					totalTokens: tot,
-					netTokens: data.history[0].tokens.net_tokens ?? Math.max(0, tot - cached),
-					inputTokens: data.history[0].tokens.input_tokens || 0,
-					cachedTokens: cached,
-					outputTokens: data.history[0].tokens.output_tokens || 0,
-					sessionCount: data.history.length,
-					latest: data.history[0].tokens
-				};
-			}
 		}
 
 		fetchStatus();
@@ -828,19 +784,7 @@
 				}
 			} catch {}
 		};
-		const fetchQuotaSummary = async () => {
-			try {
-				const res = await fetch('/api/quota');
-				if (res.ok) {
-					const d = await res.json();
-					codexRemainingPct = d?.codex?.primary?.remainingPercent ?? d?.providers?.openai?.remainingPercent ?? null;
-				}
-			} catch {}
-		};
 		fetchPcApprovals();
-		fetchQuotaSummary();
-
-		const quotaInterval = setInterval(fetchQuotaSummary, 20000);
 
 		const statusInterval = setInterval(() => {
 			fetchStatus();
@@ -862,31 +806,13 @@
 		return () => {
 			clearInterval(statusInterval);
 			clearInterval(historyInterval);
-			clearInterval(quotaInterval);
 			if (currentEventSource) currentEventSource.close();
 		};
 	});
 </script>
 
-<div class="min-h-screen bg-[#F7F8FA] bg-[radial-gradient(ellipse_at_top,_rgba(79,70,229,0.045),_transparent_55%)] text-slate-900 antialiased font-sans flex flex-col selection:bg-indigo-500/15 selection:text-indigo-900">
-	<!-- Top Navbar -->
-	<Header 
-		activeWs={activeWs === 'all' || activeWs === 'auto-temp' ? 'global' : activeWs} 
-		{status} 
-		{tokenStats} 
-		onOpenSettings={() => (showSettingsModal = true)}
-		onOpenQueue={() => (showQueueModal = true)}
-		onOpenAnalytics={() => (showAnalyticsModal = true)}
-		onOpenMetrics={() => (showMetricsModal = true)}
-		onOpenSchedules={() => (showSchedulesModal = true)}
-		onOpenRemotePc={() => (showRemotePcModal = true)}
-		onOpenQuota={() => (showQuotaModal = true)}
-		pendingPcApprovals={pendingPcApprovals.length}
-		{codexRemainingPct}
-	/>
-
-	<!-- Main Workspace Grid -->
-	<div class="flex-1 max-w-7xl w-full mx-auto p-4 sm:p-6 flex flex-col lg:flex-row gap-6">
+<!-- Main Workspace Grid -->
+<div class="flex-1 max-w-7xl w-full mx-auto p-4 sm:p-6 flex flex-col lg:flex-row gap-6">
 		<!-- Left Sidebar (locked 272px for wider workspace) -->
 		<aside class="w-full lg:w-[272px] flex flex-col gap-4 shrink-0">
 			<WorkspaceSidebar 
@@ -1008,14 +934,6 @@
 		{isCloning} 
 	/>
 
-	<!-- AI Models & API Settings Modal -->
-	<SettingsModal 
-		isOpen={showSettingsModal} 
-		{models} 
-		onClose={() => (showSettingsModal = false)} 
-		onModelsUpdated={fetchModels} 
-	/>
-
 	<!-- Live Queue Inspector Modal -->
 	<QueueModal
 		isOpen={showQueueModal}
@@ -1026,55 +944,3 @@
 		onWatchJob={handleWatchJob}
 		onCancelJob={handleCancelQueueJob}
 	/>
-
-	<!-- Usage & Latency Analytics Modal -->
-	<AnalyticsModal
-		show={showAnalyticsModal}
-		onClose={() => (showAnalyticsModal = false)}
-	/>
-
-	<!-- Analytics & Workspace Git Ops Modal -->
-	<MetricsModal
-		isOpen={showMetricsModal}
-		selectedWorkspace={activeWs === 'all' || activeWs === 'auto-temp' ? '' : activeWs}
-		onClose={() => (showMetricsModal = false)}
-	/>
-
-	<!-- Scheduled Cron Agent Jobs Modal -->
-	{#if showSchedulesModal}
-		<SchedulesModal
-			{workspaces}
-			onClose={() => (showSchedulesModal = false)}
-			onToast={(type, title, detail) => {
-				if (type === 'error') reportError(title, detail || '');
-				else if (type === 'success') toast.success(title, detail);
-				else toast.info(title, detail);
-			}}
-		/>
-	{/if}
-
-	<!-- Remote Windows PC Control Modal -->
-	{#if showRemotePcModal}
-		<RemotePcModal
-			onClose={() => (showRemotePcModal = false)}
-			onToast={(type, title, detail) => {
-				if (type === 'error') reportError(title, detail || '');
-				else if (type === 'success') toast.success(title, detail);
-				else toast.info(title, detail);
-			}}
-		/>
-	{/if}
-
-	<!-- Cloud AI Quota Modal (OpenAI / Claude / Gemini) -->
-	{#if showQuotaModal}
-		<QuotaModal
-			onClose={() => (showQuotaModal = false)}
-			onUpdated={(s) => {
-				codexRemainingPct = s?.codex?.primary?.remainingPercent ?? s?.providers?.openai?.remainingPercent ?? null;
-			}}
-		/>
-	{/if}
-
-	<!-- Tactile Toast Notification Stack -->
-	<ToastStack />
-</div>

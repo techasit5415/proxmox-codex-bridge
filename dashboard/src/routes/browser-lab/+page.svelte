@@ -109,62 +109,61 @@
 
 <svelte:head><title>Browser Lab · Codex Bridge</title></svelte:head>
 
-<main class="mx-auto w-full max-w-5xl space-y-6 p-5 sm:p-8">
+<main class="mx-auto w-full max-w-5xl space-y-6 px-4 sm:px-6 py-6">
 	<header class="space-y-1">
-		<a href="/" class="text-sm text-violet-300 hover:underline">← Dashboard</a>
-		<h1 class="text-2xl font-semibold">Browser Lab</h1>
-		<p class="text-sm text-zinc-400">{BROWSER_LAB_MODEL} reads and operates the demo directory below. Its actions appear as they run.</p>
+		<h1 class="text-xl font-semibold tracking-tight text-slate-900">Browser Lab</h1>
+		<p class="text-xs text-slate-500">{BROWSER_LAB_MODEL} reads and operates the demo directory below. Its actions appear as they run.</p>
 	</header>
 
 	<div class="grid gap-5 md:grid-cols-2">
-		<section class="space-y-4 rounded-xl border border-zinc-800 bg-zinc-900/50 p-5">
-			<label for="goal" class="block text-sm font-medium">Task for Qwen</label>
+		<section class="space-y-4 rounded-2xl border border-slate-200/90 bg-white p-5 shadow-xs">
+			<label for="goal" class="block text-sm font-medium text-slate-800">Task for Qwen</label>
 			<textarea id="goal" bind:value={goal} maxlength={400} rows={3} disabled={running}
-				class="w-full rounded-lg border border-zinc-700 bg-zinc-950 p-3 text-sm focus:border-violet-400 focus:outline-none"></textarea>
+				class="w-full rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm text-slate-900 focus:border-indigo-400 focus:bg-white focus:outline-none"></textarea>
 			<div class="flex items-center gap-3">
 				<button type="button" onclick={run} disabled={running || !goal.trim()}
-					class="rounded-md bg-violet-500 px-4 py-2 text-sm font-semibold text-zinc-950 disabled:opacity-50">
+					class="tactile-btn rounded-xl bg-slate-900 hover:bg-slate-800 px-4 py-2 text-xs font-semibold text-white disabled:opacity-50 cursor-pointer">
 					{running ? 'Running…' : 'Run demo'}
 				</button>
-				{#if running}<button type="button" onclick={() => controller?.abort()} class="rounded-md border border-zinc-700 px-3 py-2 text-sm">Stop</button>{/if}
+				{#if running}<button type="button" onclick={() => controller?.abort()} class="rounded-xl border border-slate-200 bg-white hover:bg-slate-50 px-3 py-2 text-xs text-slate-700 cursor-pointer">Stop</button>{/if}
 			</div>
 			<div aria-live="polite" class="space-y-3 text-sm">
 				{#if trace.length}
-					<ol class="list-decimal space-y-1 pl-5 text-zinc-300">
+					<ol class="list-decimal space-y-1 pl-5 text-slate-700 text-xs">
 						{#each trace as action}<li>{action}</li>{/each}
 					</ol>
 				{/if}
-				{#if reply}<p data-lab-result class="rounded-md border border-violet-900 bg-violet-950/40 p-3">{reply}</p>{/if}
-				{#if error}<p data-lab-error class="text-rose-300">{error}</p>{/if}
-				{#if metered}<p class="text-xs text-zinc-400">{tokens.toLocaleString()} tokens reported across {metered}/{completedSteps} model steps</p>{/if}
+				{#if reply}<p data-lab-result class="rounded-xl border border-indigo-200 bg-indigo-50/70 p-3 text-xs text-slate-900">{reply}</p>{/if}
+				{#if error}<p data-lab-error class="text-xs text-rose-600">{error}</p>{/if}
+				{#if metered}<p class="text-xs text-slate-400">{tokens.toLocaleString()} tokens reported across {metered}/{completedSteps} model steps</p>{/if}
 			</div>
 		</section>
 
-		<section bind:this={demo} class="space-y-4 rounded-xl border border-zinc-800 bg-zinc-900/50 p-5" aria-label="Demo service directory">
-			<h2 class="font-semibold">Service Directory</h2>
+		<section bind:this={demo} class="space-y-4 rounded-2xl border border-slate-200/90 bg-white p-5 shadow-xs" aria-label="Demo service directory">
+			<h2 class="font-semibold text-slate-900">Service Directory</h2>
 			<form class="flex gap-2" onsubmit={(event) => { event.preventDefault(); search(); }}>
 				<input data-control="query" aria-label="Search services" placeholder="Service name" bind:value={query} maxlength={80}
-					class="min-w-0 flex-1 rounded-md border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm" />
-				<button data-control="search" type="submit" class="rounded-md border border-zinc-700 bg-zinc-800 px-3 py-2 text-sm">Search</button>
+					class="min-w-0 flex-1 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-900 focus:border-indigo-400 focus:bg-white focus:outline-none" />
+				<button data-control="search" type="submit" class="rounded-xl border border-slate-200 bg-slate-100 hover:bg-slate-200 px-3 py-2 text-xs font-medium text-slate-800 cursor-pointer">Search</button>
 			</form>
 			{#if searched === null}
-				<p class="text-sm text-zinc-400">Search for Worker, Storage, or Index to see matching services.</p>
+				<p class="text-xs text-slate-500">Search for Worker, Storage, or Index to see matching services.</p>
 			{:else if results.length}
-				<p class="text-xs text-zinc-400">Search results for “{searched || 'all services'}”</p>
+				<p class="text-xs text-slate-500">Search results for “{searched || 'all services'}”</p>
 				<div class="grid gap-2">
 					{#each results as service (service.id)}
 						<button type="button" data-control={`open-${service.id}`} onclick={() => selected = service}
-							class="rounded-md border border-zinc-700 px-3 py-2 text-left text-sm hover:bg-zinc-800">Open {service.name}</button>
+							class="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-left text-xs font-medium text-slate-800 hover:bg-indigo-50 hover:border-indigo-200 cursor-pointer">Open {service.name}</button>
 					{/each}
 				</div>
 			{:else}
-				<p class="text-sm text-zinc-400">No services match “{searched}”.</p>
+				<p class="text-xs text-slate-500">No services match “{searched}”.</p>
 			{/if}
 			{#if selected}
-				<div class="space-y-1 rounded-md border border-zinc-700 bg-zinc-950 p-3 text-sm" data-lab-detail>
-					<h3 class="font-semibold">{selected.name}</h3>
-					<p>Status: {selected.status}</p>
-					<p class="text-zinc-400">{selected.detail}</p>
+				<div class="space-y-1 rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs text-slate-800" data-lab-detail>
+					<h3 class="font-semibold text-slate-900">{selected.name}</h3>
+					<p>Status: <span class="font-mono font-medium">{selected.status}</span></p>
+					<p class="text-slate-500">{selected.detail}</p>
 				</div>
 			{/if}
 		</section>

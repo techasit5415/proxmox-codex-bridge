@@ -56,11 +56,12 @@
 	}
 
 	interface Props {
-		onClose: () => void;
+		onClose?: () => void;
+		embedded?: boolean;
 		onToast?: (type: 'success' | 'error' | 'info', title: string, detail?: string) => void;
 	}
 
-	let { onClose, onToast }: Props = $props();
+	let { onClose, embedded = false, onToast }: Props = $props();
 
 	let agents = $state<PcAgentInfo[]>([]);
 	let history = $state<PcCommandResult[]>([]);
@@ -238,12 +239,18 @@
 <!-- svelte-ignore a11y_click_events_have_key_events -->
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div
-	class="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4 animate-fade-in"
+	class={embedded
+		? 'w-full'
+		: 'fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4 animate-fade-in'}
 	onclick={(e) => {
-		if (e.target === e.currentTarget) onClose();
+		if (!embedded && e.target === e.currentTarget) onClose?.();
 	}}
 >
-	<div class="w-full max-w-4xl max-h-[90vh] bg-white rounded-2xl border border-slate-200 shadow-2xl flex flex-col overflow-hidden">
+	<div
+		class={embedded
+			? 'w-full bg-white rounded-2xl border border-slate-200/90 shadow-xs flex flex-col overflow-hidden'
+			: 'w-full max-w-4xl max-h-[90vh] bg-white rounded-2xl border border-slate-200 shadow-2xl flex flex-col overflow-hidden'}
+	>
 		<!-- Header -->
 		<div class="px-5 py-4 border-b border-slate-100 flex items-center justify-between gap-3 flex-wrap">
 			<div class="flex items-center gap-2.5">
@@ -286,13 +293,15 @@
 				>
 					<RefreshCw class="size-4 {isLoading ? 'animate-spin' : ''}" />
 				</button>
-				<button
-					type="button"
-					onclick={onClose}
-					class="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer"
-				>
-					<X class="size-4" />
-				</button>
+				{#if !embedded && onClose}
+					<button
+						type="button"
+						onclick={onClose}
+						class="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer"
+					>
+						<X class="size-4" />
+					</button>
+				{/if}
 			</div>
 		</div>
 

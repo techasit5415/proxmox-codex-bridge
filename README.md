@@ -714,6 +714,16 @@ pm2 save
 
 ## 18. 📝 บันทึกประวัติการพัฒนา (Changelog)
 
+### v2.6.1 (Multi-Page SvelteKit Dashboard & Custom SVG Branding)
+- **Multi-Page App Architecture**: แยกหน้า Web Dashboard ออกเป็นหลาย Path ผ่าน Shared Navigation Bar ใน `+layout.svelte` (`Header.svelte` + Global `ToastStack`):
+  - `/` — **Chat**: Multi-Agent Chat, Workspaces & History แบบโล่งสะอาดตา
+  - `/pc` — **PC Control**: ควบคุม Windows PC ระยะไกล, Live Screenshot, Approval Gate และ PowerShell Terminal แบบเต็มหน้า
+  - `/cron` — **Cron Jobs**: ตั้งเวลา Scheduled Cron Agent Jobs (`Cron → Discord`)
+  - `/analytics` — **Analytics & Quota**: สถิติการใช้งาน, Cloud AI Token Quota (`%` คงเหลือ) และทดสอบ Discord Webhook
+  - `/models` — **Models**: จัดการ AI Models และ API Keys ที่เข้ารหัส AES-256-GCM ใน SQLite
+  - `/browser-lab` — **Browser Lab**: ปรับธีมเป็น Editorial Light Theme ให้กลมกลืนทั้งแอป
+- **Custom Hand-Crafted SVG Branding**: เปลี่ยนไอคอน generic เป็น Custom SVG (`BridgeLogo.svelte`, `dashboard/static/favicon.svg`, `vscode-extension/media/bridge-icon.svg`)
+
 ### v2.6.0 (Windows Silent Auto-Start, PC Screen Capture, 3-Tier Approval Gate & Two-Way Discord Bot)
 - **Windows Silent Auto-Start (`pc-agent/`)**: เพิ่ม `launch_silent.vbs`, `install-startup.ps1`, และ `uninstall-startup.ps1` รัน PC Agent เงียบๆ ในพื้นหลังตอนเปิดเครื่อง Windows พร้อม auto-re-register (`410 Gone`) และ `globalThis` shared state
 - **PC Screen Capture**: เพิ่ม `POST/GET /api/pc-agent/screenshot`, จับภาพหน้าจอ Windows ด้วย PowerShell GDI+ ใน `agent.mjs`, ปุ่ม **Screenshot** + Lightbox ใน `RemotePcModal.svelte`, และสอน Codex ให้จับภาพหน้าจอไปอ่านด้วย `view_image`

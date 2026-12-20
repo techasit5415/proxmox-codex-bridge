@@ -3,13 +3,14 @@
 	import type { AIModelConfig } from '../types';
 
 	interface Props {
-		isOpen: boolean;
+		isOpen?: boolean;
+		embedded?: boolean;
 		models: AIModelConfig[];
-		onClose: () => void;
+		onClose?: () => void;
 		onModelsUpdated: () => void;
 	}
 
-	let { isOpen, models, onClose, onModelsUpdated }: Props = $props();
+	let { isOpen = true, embedded = false, models, onClose, onModelsUpdated }: Props = $props();
 
 	// Presets
 	const PRESETS = [
@@ -91,7 +92,7 @@
 	let savingKmitlModel = $state<boolean>(false);
 
 	$effect(() => {
-		if (isOpen) {
+		if (isOpen || embedded) {
 			fetch('/api/models/kmitl')
 				.then((r) => r.json())
 				.then((data) => {
@@ -251,9 +252,9 @@
 	}
 </script>
 
-{#if isOpen}
-	<div class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-xs font-sans">
-		<div class="w-full max-w-2xl rounded-xl border border-slate-200 bg-white p-6 flex flex-col gap-5 shadow-2xl max-h-[90vh] overflow-y-auto">
+{#if isOpen || embedded}
+	<div class={embedded ? 'w-full font-sans' : 'fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-xs font-sans'}>
+		<div class={embedded ? 'w-full rounded-2xl border border-slate-200/90 bg-white p-6 flex flex-col gap-5 shadow-xs' : 'w-full max-w-2xl rounded-xl border border-slate-200 bg-white p-6 flex flex-col gap-5 shadow-2xl max-h-[90vh] overflow-y-auto'}>
 			<!-- Header -->
 			<div class="flex items-center justify-between border-b border-slate-200 pb-4">
 				<div class="flex items-center gap-2.5">
@@ -270,12 +271,14 @@
 						<p class="text-xs text-slate-500">เพิ่ม แก้ไข หรือเชื่อมต่อ Claude, OpenAI, Gemini เข้าระบบและ Consensus Loop</p>
 					</div>
 				</div>
-				<button 
-					onclick={onClose}
-					class="p-1 rounded-md text-slate-500 hover:text-slate-900 hover:bg-slate-100 transition cursor-pointer"
-				>
-					<X class="w-4 h-4" />
-				</button>
+				{#if !embedded && onClose}
+					<button 
+						onclick={onClose}
+						class="p-1 rounded-md text-slate-500 hover:text-slate-900 hover:bg-slate-100 transition cursor-pointer"
+					>
+						<X class="w-4 h-4" />
+					</button>
+				{/if}
 			</div>
 
 			<!-- Models List -->
@@ -494,12 +497,14 @@
 			<!-- Footer Note -->
 			<div class="border-t border-slate-200 pt-3 flex items-center justify-between text-[11px] text-slate-400">
 				<span>ทุกโมเดลที่บันทึกไว้จะแสดงบนปุ่มเลือกคำสั่ง และสามารถร่วมวง Consensus Loop ได้ทันที</span>
-				<button 
-					onclick={onClose}
-					class="px-3 py-1 rounded bg-slate-100 hover:bg-slate-100 text-slate-700 transition cursor-pointer"
-				>
-					ปิดหน้าต่าง
-				</button>
+				{#if !embedded && onClose}
+					<button 
+						onclick={onClose}
+						class="px-3 py-1 rounded bg-slate-100 hover:bg-slate-200 text-slate-700 transition cursor-pointer"
+					>
+						ปิดหน้าต่าง
+					</button>
+				{/if}
 			</div>
 		</div>
 	</div>

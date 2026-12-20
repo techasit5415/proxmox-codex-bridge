@@ -7,11 +7,12 @@
 	import { toast } from '../toast.svelte';
 
 	interface Props {
-		show: boolean;
-		onClose: () => void;
+		show?: boolean;
+		embedded?: boolean;
+		onClose?: () => void;
 	}
 
-	let { show, onClose }: Props = $props();
+	let { show = true, embedded = false, onClose }: Props = $props();
 
 	let analytics = $state<UsageAnalytics | null>(null);
 	let discordConfigured = $state(false);
@@ -90,23 +91,28 @@
 	});
 </script>
 
-{#if show}
+{#if show || embedded}
+	<!-- svelte-ignore a11y_click_events_have_key_events -->
+	<!-- svelte-ignore a11y_no_static_element_interactions -->
 	<div
-		transition:fade={{ duration: 160 }}
-		class="fixed inset-0 z-50 bg-slate-900/35 backdrop-blur-xs flex items-center justify-center p-4"
-		role="dialog"
-		aria-modal="true"
+		transition:fade={{ duration: embedded ? 0 : 160 }}
+		class={embedded
+			? 'w-full'
+			: 'fixed inset-0 z-50 bg-slate-900/35 backdrop-blur-xs flex items-center justify-center p-4'}
+		role={embedded ? undefined : 'dialog'}
+		aria-modal={embedded ? undefined : 'true'}
 		onclick={(e) => {
-			if (e.target === e.currentTarget) onClose();
+			if (!embedded && e.target === e.currentTarget) onClose?.();
 		}}
 		onkeydown={(e) => {
-			if (e.key === 'Escape') onClose();
+			if (!embedded && e.key === 'Escape') onClose?.();
 		}}
-		tabindex="-1"
 	>
 		<div
-			transition:scale={{ start: 0.96, duration: 220, easing: cubicOut }}
-			class="w-full max-w-2xl rounded-2xl border border-slate-200 bg-white shadow-2xl overflow-hidden flex flex-col max-h-[88vh]"
+			transition:scale={{ start: embedded ? 1 : 0.96, duration: embedded ? 0 : 220, easing: cubicOut }}
+			class={embedded
+				? 'w-full rounded-2xl border border-slate-200/90 bg-white shadow-xs overflow-hidden flex flex-col'
+				: 'w-full max-w-2xl rounded-2xl border border-slate-200 bg-white shadow-2xl overflow-hidden flex flex-col max-h-[88vh]'}
 		>
 			<!-- Header -->
 			<div class="px-5 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50/70">
@@ -138,13 +144,15 @@
 					>
 						<RefreshCw class="size-3.5 {loading ? 'animate-spin' : ''}" />
 					</button>
-					<button
-						type="button"
-						onclick={onClose}
-						class="tactile-btn p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer"
-					>
-						<X class="size-4" />
-					</button>
+					{#if !embedded && onClose}
+						<button
+							type="button"
+							onclick={onClose}
+							class="tactile-btn p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer"
+						>
+							<X class="size-4" />
+						</button>
+					{/if}
 				</div>
 			</div>
 
