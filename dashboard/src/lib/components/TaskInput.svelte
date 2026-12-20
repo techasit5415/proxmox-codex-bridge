@@ -44,7 +44,6 @@
 	let restoredSavedProvider = $state<boolean>(false);
 
 	$effect(() => {
-		// Restore last selected model from localStorage once on client mount
 		if (!restoredSavedProvider && typeof window !== 'undefined') {
 			restoredSavedProvider = true;
 			const saved = window.localStorage.getItem('pve_bridge_last_provider');
@@ -66,8 +65,8 @@
 		}
 	});
 
-	let activeModels = $derived(models.filter(m => m.active));
-	let projectWorkspaces = $derived(workspaces.filter(w => !w.startsWith('temp-')));
+	let activeModels = $derived(models.filter((m) => m.active));
+	let projectWorkspaces = $derived(workspaces.filter((w) => !w.startsWith('temp-')));
 	let isWorkspaceActive = $derived(Boolean(activeWs && activeWs !== 'all' && activeWs !== 'auto-temp'));
 
 	function handleKeydown(e: KeyboardEvent) {
@@ -125,44 +124,50 @@
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div
-	ondragover={(e) => { e.preventDefault(); isDraggingOver = true; }}
-	ondragleave={() => { isDraggingOver = false; }}
+	ondragover={(e) => {
+		e.preventDefault();
+		isDraggingOver = true;
+	}}
+	ondragleave={() => {
+		isDraggingOver = false;
+	}}
 	ondrop={handleDrop}
-	class="rounded-xl border transition-colors p-4 flex flex-col gap-3.5 {isDraggingOver ? 'border-indigo-500 bg-indigo-950/20' : 'border-zinc-800/90 bg-zinc-900/40'}"
+	class="surface-card rounded-2xl p-4 sm:p-5 flex flex-col gap-3.5 transition-all {isDraggingOver ? 'ring-2 ring-indigo-500 bg-indigo-50/40' : 'focus-within:border-slate-300 focus-within:ring-4 focus-within:ring-slate-900/[0.03]'}"
 >
 	{#if selectedTaskId}
-		<div class="flex items-center justify-between px-3 py-1.5 rounded-lg bg-zinc-800/60 border border-zinc-700/60 text-xs">
-			<div class="flex items-center gap-2 text-zinc-300">
-				<Clock class="size-3.5 text-zinc-400 shrink-0" strokeWidth={1.5} />
-				<span>Viewing task from history</span>
+		<div class="flex items-center justify-between px-3 py-2 rounded-xl bg-slate-50 border border-slate-200/80 text-xs">
+			<div class="flex items-center gap-2 text-slate-600">
+				<Clock class="size-3.5 text-slate-400 shrink-0" strokeWidth={1.75} />
+				<span>กำลังดูงานจากประวัติ</span>
 			</div>
-			<button 
+			<button
+				type="button"
 				onclick={onClearSelected}
-				class="px-2 py-0.5 rounded-md bg-zinc-700 hover:bg-zinc-600 text-zinc-200 border border-zinc-600 text-[11px] transition-colors font-medium flex items-center gap-1 cursor-pointer shrink-0"
+				class="tactile-btn px-2.5 py-1 rounded-lg bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 text-[11px] font-medium flex items-center gap-1 cursor-pointer shrink-0 shadow-2xs"
 			>
-				<Plus class="size-3" strokeWidth={1.5} />
-				<span>New task</span>
+				<Plus class="size-3" strokeWidth={2} />
+				<span>เริ่มงานใหม่</span>
 			</button>
 		</div>
 	{/if}
 
-	<!-- Top Row: Prompt Label + Workspace Selector + Provider Segmented Control -->
+	<!-- Top Row: Workspace & Model Picker -->
 	<div class="flex items-center justify-between text-xs flex-wrap gap-2">
 		<div class="flex items-center gap-2 flex-wrap">
-			<span class="font-medium text-zinc-200 text-xs">Prompt</span>
+			<span class="font-semibold text-slate-800 text-[13px]">Prompt</span>
 
-			<!-- Single Clean Workspace Selector -->
 			{#if isWorkspaceActive}
-				<div class="flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-zinc-800 text-zinc-200 border border-zinc-700 text-[11px] font-mono">
-					<Folder class="size-3 text-zinc-400 shrink-0" strokeWidth={1.5} />
+				<div class="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200/80 text-[11px] font-mono">
+					<Folder class="size-3 text-indigo-500 shrink-0" strokeWidth={1.75} />
 					<span>{activeWs}</span>
 					{#if onSelectWorkspace}
 						<button
+							type="button"
 							onclick={() => onSelectWorkspace('all')}
-							title="Untick workspace (run without workspace)"
-							class="text-zinc-400 hover:text-zinc-100 transition-colors ml-0.5 cursor-pointer"
+							title="Untick workspace"
+							class="text-indigo-400 hover:text-indigo-700 transition-colors ml-0.5 cursor-pointer"
 						>
-							<X class="size-3" strokeWidth={1.5} />
+							<X class="size-3" strokeWidth={2} />
 						</button>
 					{/if}
 				</div>
@@ -170,11 +175,11 @@
 				<select
 					value={activeWs}
 					onchange={(e) => onSelectWorkspace((e.currentTarget as HTMLSelectElement).value)}
-					class="bg-zinc-950 hover:bg-zinc-900 text-zinc-400 hover:text-zinc-200 border border-zinc-800 hover:border-zinc-700 rounded-md px-2 py-0.5 text-[11px] font-mono focus:outline-none cursor-pointer transition-colors"
+					class="bg-slate-50 hover:bg-slate-100/80 text-slate-600 hover:text-slate-900 border border-slate-200 rounded-lg px-2.5 py-1 text-[11px] font-mono focus:outline-none cursor-pointer transition-colors"
 					title="Target workspace"
 				>
-					<option value="all">Workspace: None</option>
-					{#each projectWorkspaces as ws}
+					<option value="all">Workspace: Auto</option>
+					{#each projectWorkspaces as ws (ws)}
 						<option value={ws}>{ws}</option>
 					{/each}
 				</select>
@@ -182,22 +187,22 @@
 
 			{#if prompt.trim()}
 				{@const taskType = detectTaskType(prompt)}
-				<span class="text-[10px] px-1.5 py-0.2 rounded font-mono border border-zinc-800 bg-zinc-950 text-zinc-400">
+				<span class="text-[10px] px-2 py-0.5 rounded-full font-medium {taskType === 'code' ? 'bg-emerald-50 text-emerald-700 border border-emerald-200/80' : 'bg-slate-100 text-slate-600'}">
 					{taskType === 'code' ? 'Code' : 'Analysis'}
 				</span>
 			{/if}
 		</div>
 
-		<!-- Compact Provider Dropdown (Core Modes + Live KMITL AI GPU Models) -->
+		<!-- Model Selector -->
 		<div class="flex items-center gap-2">
 			<select
 				bind:value={provider}
-				class="bg-zinc-950 hover:bg-zinc-900 text-zinc-200 border border-zinc-800 hover:border-zinc-700 rounded-md px-2.5 py-1 text-[11px] font-medium focus:outline-none cursor-pointer transition-colors max-w-[230px]"
-				title="เลือกโมเดล / โหมดการทำงาน (ดึงรายการล่าสุดจาก KMITL AI อัตโนมัติ)"
+				class="bg-white hover:bg-slate-50 text-slate-800 border border-slate-200 hover:border-slate-300 rounded-xl px-3 py-1.5 text-xs font-medium focus:outline-none focus:border-slate-400 cursor-pointer transition-colors max-w-[240px] shadow-2xs"
+				title="เลือกโมเดล / โหมดการทำงาน"
 			>
 				<optgroup label="Core Engines & Modes">
 					{#if activeModels.length > 0}
-						{#each activeModels as m}
+						{#each activeModels as m (m.id)}
 							<option value={m.id}>{m.badge || m.name}</option>
 						{/each}
 					{:else}
@@ -205,11 +210,11 @@
 						<option value="deepseek">DeepSeek R1</option>
 					{/if}
 					<option value="both">Dual Compare</option>
-					<option value="consensus">Consensus</option>
+					<option value="consensus">Consensus Loop</option>
 				</optgroup>
 				{#if kmitlModels.length > 0}
 					<optgroup label="KMITL AI GPU (Live)">
-						{#each kmitlModels as km}
+						{#each kmitlModels as km (km.id)}
 							<option value={`kmitl:${km.id}`}>
 								{km.id}{km.size_mb ? ` (${(km.size_mb / 1024).toFixed(1)}GB)` : ''}
 							</option>
@@ -221,35 +226,35 @@
 	</div>
 
 	<!-- Prompt Textarea -->
-	<textarea 
+	<textarea
 		bind:value={prompt}
 		onkeydown={handleKeydown}
 		rows="3"
-		placeholder="Ask a question, describe a change, or drop files (PDF, DOCX, Images, Code) here... (⌘Enter to run)"
-		class="w-full p-3 bg-zinc-950 border border-zinc-800 rounded-lg text-xs text-zinc-100 focus:outline-none focus:border-zinc-600 resize-y font-sans placeholder:text-zinc-500 leading-relaxed"
+		placeholder="พิมพ์คำถาม สั่งแก้โค้ด หรือลากไฟล์ (PDF, DOCX, รูปภาพ, โค้ด) มาวางที่นี่... (⌘Enter เพื่อรัน)"
+		class="w-full p-3.5 bg-slate-50/70 focus:bg-white border border-slate-200/90 focus:border-slate-300 rounded-xl text-[13.5px] text-slate-900 focus:outline-none resize-y font-sans placeholder:text-slate-400 leading-relaxed transition-colors"
 	></textarea>
 
 	<!-- Attached Files Pills -->
 	{#if attachments.length > 0}
-		<div class="flex items-center gap-1.5 flex-wrap pt-0.5">
-			<span class="text-[11px] text-indigo-300 font-medium mr-1">ไฟล์แนบที่จะส่งให้โมเดลตรวจจริง ({attachments.length}):</span>
-			{#each attachments as att, idx}
+		<div class="flex items-center gap-1.5 flex-wrap">
+			<span class="text-[11px] text-indigo-700 font-medium mr-1">ไฟล์แนบ ({attachments.length}):</span>
+			{#each attachments as att, idx (att.name + idx)}
 				{@const isImg = /\.(png|jpe?g|webp|gif)$/i.test(att.name)}
-				<div class="flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-indigo-950/50 border border-indigo-500/40 text-indigo-200 text-[11px] font-mono">
+				<div class="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-indigo-50 border border-indigo-200/80 text-indigo-800 text-[11px] font-mono">
 					{#if isImg}
-						<ImageIcon class="size-3 text-indigo-400 shrink-0" strokeWidth={1.5} />
+						<ImageIcon class="size-3 text-indigo-500 shrink-0" strokeWidth={1.75} />
 					{:else}
-						<FileText class="size-3 text-indigo-400 shrink-0" strokeWidth={1.5} />
+						<FileText class="size-3 text-indigo-500 shrink-0" strokeWidth={1.75} />
 					{/if}
 					<span class="max-w-[200px] truncate" title={att.name}>{att.name}</span>
-					<span class="text-[10px] text-indigo-400/80">({formatSize(att.contentBase64)})</span>
+					<span class="text-[10px] text-indigo-500">({formatSize(att.contentBase64)})</span>
 					<button
 						type="button"
 						onclick={() => removeAttachment(idx)}
-						class="text-indigo-400 hover:text-rose-400 transition-colors ml-0.5 cursor-pointer"
+						class="text-indigo-400 hover:text-rose-600 transition-colors ml-0.5 cursor-pointer"
 						title="ลบไฟล์แนบ"
 					>
-						<X class="size-3" strokeWidth={1.5} />
+						<X class="size-3" strokeWidth={2} />
 					</button>
 				</div>
 			{/each}
@@ -270,28 +275,29 @@
 			<button
 				type="button"
 				onclick={() => fileInputEl?.click()}
-				class="text-[11px] px-2.5 py-1 rounded-md bg-zinc-950 border border-zinc-800 hover:border-indigo-500/50 text-zinc-400 hover:text-indigo-200 transition-colors flex items-center gap-1.5 cursor-pointer"
+				class="tactile-btn text-xs px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 hover:border-indigo-300 hover:bg-indigo-50/40 text-slate-600 hover:text-indigo-700 flex items-center gap-1.5 cursor-pointer"
 				title="แนบไฟล์จริง (PDF, DOCX, รูปภาพ, โค้ด)"
 			>
-				<Paperclip class="size-3 text-indigo-400" strokeWidth={1.5} />
+				<Paperclip class="size-3.5 text-indigo-500" strokeWidth={1.75} />
 				<span>แนบไฟล์</span>
 			</button>
 
 			<button
 				type="button"
 				onclick={() => (showBranchInput = !showBranchInput)}
-				class="text-[11px] px-2.5 py-1 rounded-md bg-zinc-950 border border-zinc-800 hover:border-zinc-700 text-zinc-400 hover:text-zinc-200 transition-colors flex items-center gap-1.5 cursor-pointer font-mono"
+				class="tactile-btn text-xs px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 hover:border-slate-300 hover:bg-slate-50 text-slate-600 flex items-center gap-1.5 cursor-pointer font-mono max-w-[240px]"
+				title={branch || 'Auto branch'}
 			>
-				<GitBranch class="size-3 text-zinc-500" strokeWidth={1.5} />
-				<span>{branch ? `Branch: ${branch}` : 'Branch: auto'}</span>
+				<GitBranch class="size-3.5 text-slate-400 shrink-0" strokeWidth={1.75} />
+				<span class="truncate">{branch ? branch : 'Branch: auto'}</span>
 			</button>
 
 			{#if showBranchInput}
-				<input 
-					type="text" 
+				<input
+					type="text"
 					bind:value={branch}
-					placeholder={provider === 'both' ? 'agent/codex-* & agent/deepseek-*' : 'git branch name'}
-					class="px-2.5 py-1 bg-zinc-950 border border-zinc-700 rounded-md text-xs font-mono text-zinc-200 focus:outline-none focus:border-zinc-500 placeholder:text-zinc-600 w-56"
+					placeholder={provider === 'both' ? 'agent/codex-* & deepseek-*' : 'git branch name'}
+					class="px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg text-xs font-mono text-slate-800 focus:outline-none focus:border-slate-500 placeholder:text-slate-400 w-52"
 				/>
 			{/if}
 		</div>
@@ -301,23 +307,24 @@
 				<button
 					type="button"
 					onclick={onToggleQuickCommand}
-					class="h-8 px-2.5 rounded-lg border text-xs transition-colors flex items-center gap-1.5 cursor-pointer {showQuickCommand ? 'bg-zinc-800 border-zinc-600 text-zinc-100' : 'bg-zinc-950 border-zinc-800 text-zinc-400 hover:text-zinc-200 hover:border-zinc-700'}"
-					title="Toggle Quick Terminal Command (npm test, git status...)"
+					class="tactile-btn h-9 px-2.5 rounded-xl border text-xs flex items-center gap-1.5 cursor-pointer {showQuickCommand ? 'bg-slate-900 border-slate-900 text-white' : 'bg-white border-slate-200 text-slate-500 hover:text-slate-900 hover:bg-slate-50'}"
+					title="Toggle Quick Terminal Command"
 				>
-					<Terminal class="size-3.5" strokeWidth={1.5} />
+					<Terminal class="size-3.5" strokeWidth={1.75} />
 				</button>
 			{/if}
 
-			<button 
+			<button
+				type="button"
 				onclick={onExecute}
 				disabled={isExecuting || !prompt.trim()}
-				class="h-8 px-4 rounded-lg bg-zinc-100 hover:bg-white disabled:bg-zinc-800 disabled:text-zinc-600 text-zinc-950 font-medium text-xs transition-colors flex items-center gap-2 cursor-pointer shrink-0"
+				class="tactile-btn h-9 px-4.5 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:bg-slate-200 disabled:text-slate-400 text-white font-medium text-xs shadow-sm flex items-center gap-2 cursor-pointer shrink-0 whitespace-nowrap"
 			>
 				{#if isExecuting}
-					<RefreshCw class="size-3 animate-spin" strokeWidth={1.5} />
-					<span>Executing...</span>
+					<RefreshCw class="size-3.5 animate-spin" strokeWidth={2} />
+					<span>กำลังรัน...</span>
 				{:else}
-					<Play class="size-3 fill-current" strokeWidth={1.5} />
+					<Play class="size-3 fill-current" strokeWidth={2} />
 					<span>Run</span>
 					<kbd class="text-[10px] opacity-60 font-mono">⌘↵</kbd>
 				{/if}

@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { History, RotateCcw, Search, Plus, RefreshCw, Clock, Layers, Folder, Terminal, X, Paperclip, CornerDownRight, Trash2 } from 'lucide-svelte';
+	import { History, RotateCcw, Search, Plus, RefreshCw, Clock, Layers, X, Paperclip, CornerDownRight, Trash2 } from 'lucide-svelte';
 	import type { TaskRecord, TaskJobData } from '../types';
 	import { fmtTokens, getNetTokens } from '../types';
 
@@ -19,13 +19,13 @@
 		onDeleteTask?: (taskId: string) => void;
 	}
 
-	let { 
-		history, 
+	let {
+		history,
 		activeJobs = [],
-		selectedTaskId, 
-		isLoading, 
+		selectedTaskId,
+		isLoading,
 		activeWs = 'all',
-		onSelectTask, 
+		onSelectTask,
 		onRefresh,
 		onClearWorkspaceFilter,
 		onNewTask,
@@ -59,89 +59,89 @@
 		return `${Math.floor(sec / 60)}m${sec % 60}s`;
 	}
 
-	// Step 1: Filter by Workspace if a specific project/temp folder is selected
 	let workspaceFilteredHistory = $derived.by(() => {
 		if (!activeWs || activeWs === 'all' || activeWs === 'auto-temp') return history;
-		return history.filter(h => h.workspace === activeWs);
+		return history.filter((h) => h.workspace === activeWs);
 	});
 
-	// Filter active jobs by current filter if applicable
 	let filteredActiveJobs = $derived.by(() => {
 		let jobs = activeJobs;
 		if (activeWs && activeWs !== 'all' && activeWs !== 'auto-temp') {
-			jobs = jobs.filter(j => j.workspace === activeWs);
+			jobs = jobs.filter((j) => j.workspace === activeWs);
 		}
 		if (historyFilter !== 'all') {
-			jobs = jobs.filter(j => {
+			jobs = jobs.filter((j) => {
 				const p = (j.provider || '').toLowerCase();
 				if (historyFilter === 'consensus') return p.includes('consensus');
 				if (historyFilter === 'both') return p === 'both' || p.includes('dual');
-				if (historyFilter === 'deepseek') return p.includes('deepseek');
+				if (historyFilter === 'deepseek') return p.includes('deepseek') || p.startsWith('kmitl:');
 				if (historyFilter === 'codex') return p.includes('codex');
 				return true;
 			});
 		}
 		const q = searchQuery.trim().toLowerCase();
 		if (q) {
-			jobs = jobs.filter(j =>
-				(j.prompt || '').toLowerCase().includes(q) ||
-				(j.workspace || '').toLowerCase().includes(q)
+			jobs = jobs.filter(
+				(j) => (j.prompt || '').toLowerCase().includes(q) || (j.workspace || '').toLowerCase().includes(q)
 			);
 		}
 		return jobs;
 	});
 
-	// Step 2: Filter by Model / Mode pills + Search query
 	let filteredHistory = $derived.by(() => {
 		let base = workspaceFilteredHistory;
 		if (historyFilter === 'consensus') {
-			base = base.filter(h => h.mode === 'consensus' || h.provider?.includes('Consensus'));
+			base = base.filter((h) => h.mode === 'consensus' || h.provider?.includes('Consensus'));
 		} else if (historyFilter === 'codex') {
-			base = base.filter(h => h.mode !== 'both' && h.mode !== 'consensus' && !h.provider?.includes('Dual') && !h.provider?.includes('Consensus') && (h.provider?.includes('Codex') || !h.provider?.includes('DeepSeek')));
+			base = base.filter(
+				(h) =>
+					h.mode !== 'both' &&
+					h.mode !== 'consensus' &&
+					!h.provider?.includes('Dual') &&
+					!h.provider?.includes('Consensus') &&
+					(h.provider?.includes('Codex') || (!h.provider?.includes('DeepSeek') && !h.provider?.includes('KMITL')))
+			);
 		} else if (historyFilter === 'deepseek') {
-			base = base.filter(h => h.mode !== 'both' && h.mode !== 'consensus' && !h.provider?.includes('Dual') && !h.provider?.includes('Consensus') && h.provider?.includes('DeepSeek'));
+			base = base.filter(
+				(h) =>
+					h.mode !== 'both' &&
+					h.mode !== 'consensus' &&
+					!h.provider?.includes('Dual') &&
+					!h.provider?.includes('Consensus') &&
+					(h.provider?.includes('DeepSeek') || h.provider?.includes('KMITL'))
+			);
 		} else if (historyFilter === 'both') {
-			base = base.filter(h => h.mode === 'both' || h.provider?.includes('Dual'));
+			base = base.filter((h) => h.mode === 'both' || h.provider?.includes('Dual'));
 		}
 
 		const q = searchQuery.trim().toLowerCase();
 		if (q) {
-			base = base.filter(h =>
-				(h.prompt || '').toLowerCase().includes(q) ||
-				(h.workspace || '').toLowerCase().includes(q) ||
-				(h.provider || '').toLowerCase().includes(q)
+			base = base.filter(
+				(h) =>
+					(h.prompt || '').toLowerCase().includes(q) ||
+					(h.workspace || '').toLowerCase().includes(q) ||
+					(h.provider || '').toLowerCase().includes(q)
 			);
 		}
 		return base;
 	});
 
-	function countHistory(type: 'codex' | 'deepseek' | 'both' | 'consensus'): number {
-		const base = workspaceFilteredHistory;
-		if (type === 'consensus') return base.filter(h => h.mode === 'consensus' || h.provider?.includes('Consensus')).length;
-		if (type === 'codex') return base.filter(h => h.mode !== 'both' && h.mode !== 'consensus' && !h.provider?.includes('Dual') && !h.provider?.includes('Consensus') && (h.provider?.includes('Codex') || !h.provider?.includes('DeepSeek'))).length;
-		if (type === 'deepseek') return base.filter(h => h.mode !== 'both' && h.mode !== 'consensus' && !h.provider?.includes('Dual') && !h.provider?.includes('Consensus') && h.provider?.includes('DeepSeek')).length;
-		if (type === 'both') return base.filter(h => h.mode === 'both' || h.provider?.includes('Dual')).length;
-		return 0;
-	}
-
 	function getBadgeInfo(item: TaskRecord) {
 		if (item.mode === 'consensus' || item.provider?.includes('Consensus')) {
-			return { label: 'Consensus', class: 'bg-zinc-800 text-amber-300 border border-zinc-700' };
+			return { label: 'Consensus', class: 'bg-amber-50 text-amber-700 border border-amber-200/80' };
 		}
 		if (item.mode === 'both' || item.provider?.includes('Dual')) {
-			return { label: 'Compare', class: 'bg-zinc-800 text-indigo-300 border border-zinc-700' };
+			return { label: 'Compare', class: 'bg-indigo-50 text-indigo-700 border border-indigo-200/80' };
 		}
-		if (item.provider?.startsWith('KMITL GPU (')) {
-			const modelName = item.provider.slice('KMITL GPU ('.length).replace(/\)$/, '');
-			return { label: modelName, class: 'bg-zinc-800 text-violet-300 border border-zinc-700' };
-		}
-		if (item.provider?.startsWith('kmitl:')) {
-			return { label: item.provider.slice('kmitl:'.length), class: 'bg-zinc-800 text-violet-300 border border-zinc-700' };
+		if (item.provider?.includes('KMITL GPU (')) {
+			const m = item.provider.match(/KMITL GPU \(([^)]+)\)/);
+			const modelLabel = m ? m[1] : 'Local GPU';
+			return { label: modelLabel, class: 'bg-violet-50 text-violet-700 border border-violet-200/80' };
 		}
 		if (item.provider?.includes('DeepSeek')) {
-			return { label: 'DeepSeek R1', class: 'bg-zinc-800 text-violet-300 border border-zinc-700' };
+			return { label: 'DeepSeek R1', class: 'bg-violet-50 text-violet-700 border border-violet-200/80' };
 		}
-		return { label: 'Codex', class: 'bg-zinc-800 text-emerald-300 border border-zinc-700' };
+		return { label: 'Codex', class: 'bg-emerald-50 text-emerald-700 border border-emerald-200/80' };
 	}
 
 	function getActiveJobBadge(provider: string) {
@@ -170,29 +170,38 @@
 		if (isToday) return timeStr;
 		return `${d.getMonth() + 1}/${d.getDate()} ${timeStr}`;
 	}
+
+	const filterPills: Array<{ id: 'all' | 'codex' | 'deepseek' | 'both' | 'consensus'; label: string }> = [
+		{ id: 'all', label: 'All' },
+		{ id: 'codex', label: 'Codex' },
+		{ id: 'deepseek', label: 'Local' },
+		{ id: 'both', label: 'Dual' },
+		{ id: 'consensus', label: 'Loop' }
+	];
 </script>
 
-<div class="rounded-xl border border-zinc-800/90 bg-zinc-900/40 p-3 flex flex-col gap-2.5 shadow-sm flex-1 min-h-0">
+<div class="surface-card rounded-2xl p-3.5 flex flex-col gap-3 flex-1 min-h-0">
 	<!-- Header -->
 	<div class="flex items-center justify-between text-xs px-0.5">
-		<div class="flex items-center gap-1.5 text-zinc-200 font-medium overflow-hidden">
-			<History class="size-3.5 text-zinc-400 shrink-0" strokeWidth={1.5} />
+		<div class="flex items-center gap-1.5 text-slate-800 font-semibold overflow-hidden">
+			<History class="size-3.5 text-slate-400 shrink-0" strokeWidth={1.75} />
 			<span class="shrink-0">History</span>
 			{#if activeWs && activeWs !== 'all' && activeWs !== 'auto-temp'}
-				<div class="flex items-center gap-1 text-[10px] px-1.5 py-0.2 rounded bg-zinc-800 text-zinc-300 border border-zinc-700 font-mono truncate max-w-[100px]">
+				<div class="flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200 font-mono truncate max-w-[95px]">
 					<span class="truncate">{activeWs}</span>
 					{#if onClearWorkspaceFilter}
-						<button 
+						<button
+							type="button"
 							onclick={onClearWorkspaceFilter}
 							title="Clear workspace filter"
-							class="text-zinc-400 hover:text-zinc-100 transition-colors cursor-pointer shrink-0"
+							class="text-indigo-400 hover:text-indigo-700 cursor-pointer shrink-0"
 						>
 							<X class="size-2.5" />
 						</button>
 					{/if}
 				</div>
 			{/if}
-			<span class="text-[10px] px-1.5 py-0.2 rounded bg-zinc-800 text-zinc-400 font-mono shrink-0">
+			<span class="text-[10px] px-1.5 py-0.5 rounded-full bg-slate-100 text-slate-500 font-mono shrink-0">
 				{filteredHistory.length + filteredActiveJobs.length}
 			</span>
 		</div>
@@ -200,123 +209,101 @@
 		<div class="flex items-center gap-1">
 			{#if activeJobs.length > 0 && onOpenQueue}
 				<button
+					type="button"
 					onclick={onOpenQueue}
-					class="text-[10px] px-1.5 py-0.5 rounded bg-amber-950/60 hover:bg-amber-900/60 text-amber-200 border border-amber-800/60 transition-colors flex items-center gap-1 cursor-pointer font-mono"
+					class="tactile-btn text-[10px] px-2 py-0.5 rounded-full bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 flex items-center gap-1 cursor-pointer font-mono"
 					title="View active job queue"
 				>
-					<Layers class="size-2.5 text-amber-400" strokeWidth={1.5} />
-					<span>Queue ({activeJobs.length})</span>
+					<Layers class="size-2.5 text-amber-600" strokeWidth={1.75} />
+					<span>{activeJobs.length}</span>
 				</button>
 			{/if}
 			{#if selectedTaskId && onNewTask}
 				<button
+					type="button"
 					onclick={onNewTask}
-					class="text-[10px] px-2 py-0.5 rounded bg-zinc-800 hover:bg-zinc-700 text-zinc-200 border border-zinc-700 transition-colors flex items-center gap-1 cursor-pointer font-medium"
+					class="tactile-btn text-[11px] px-2 py-0.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white flex items-center gap-1 cursor-pointer font-medium"
 					title="Start a new task"
 				>
-					<Plus class="size-2.5" strokeWidth={1.5} />
+					<Plus class="size-3" strokeWidth={2} />
 					<span>New</span>
 				</button>
 			{/if}
-			<button 
+			<button
+				type="button"
 				onclick={onRefresh}
 				title="Refresh history"
-				class="p-1 rounded hover:bg-zinc-800 text-zinc-400 hover:text-zinc-200 transition-colors cursor-pointer"
+				class="tactile-btn p-1 rounded-lg hover:bg-slate-100 text-slate-400 hover:text-slate-700 cursor-pointer"
 			>
-				<RotateCcw class="size-3 text-zinc-400 {isLoading ? 'animate-spin' : ''}" strokeWidth={1.5} />
+				<RotateCcw class="size-3.5 {isLoading ? 'animate-spin' : ''}" strokeWidth={1.75} />
 			</button>
 		</div>
 	</div>
 
-	<!-- Search Input -->
+	<!-- Clean Search Input -->
 	<div class="relative">
-		<Search class="size-3 absolute left-2.5 top-2 text-zinc-500" strokeWidth={1.5} />
+		<Search class="size-3.5 absolute left-3 top-2 text-slate-400" strokeWidth={1.75} />
 		<input
 			type="text"
 			bind:value={searchQuery}
-			placeholder="Search history..."
-			class="w-full pl-7 pr-6 py-1 bg-zinc-950 border border-zinc-800 rounded-md text-[11px] text-zinc-200 focus:outline-none focus:border-zinc-700 placeholder:text-zinc-600"
+			placeholder="ค้นหาประวัติ..."
+			class="w-full pl-8 pr-7 py-1.5 bg-slate-50 border border-slate-200/90 focus:bg-white focus:border-slate-400 focus:ring-2 focus:ring-slate-900/5 rounded-xl text-xs text-slate-800 focus:outline-none placeholder:text-slate-400 transition-all"
 		/>
 		{#if searchQuery}
 			<button
+				type="button"
 				onclick={() => (searchQuery = '')}
-				class="absolute right-2 top-1 text-zinc-500 hover:text-zinc-300 text-xs cursor-pointer"
+				class="absolute right-2.5 top-1.5 text-slate-400 hover:text-slate-700 text-xs cursor-pointer"
 			>&times;</button>
 		{/if}
 	</div>
 
-	<!-- Quick Filter Tabs -->
-	<div class="grid grid-cols-5 gap-0.5 p-0.5 bg-zinc-950 rounded-md border border-zinc-800 text-[10px] font-mono">
-		<button 
-			onclick={() => (historyFilter = 'all')}
-			class="py-0.5 rounded transition-colors text-center cursor-pointer {historyFilter === 'all' ? 'bg-zinc-800 text-zinc-100 font-medium' : 'text-zinc-500 hover:text-zinc-300'}"
-		>
-			All ({workspaceFilteredHistory.length})
-		</button>
-		<button 
-			onclick={() => (historyFilter = 'codex')}
-			class="py-0.5 rounded transition-colors text-center cursor-pointer {historyFilter === 'codex' ? 'bg-zinc-800 text-emerald-400 font-medium' : 'text-zinc-500 hover:text-zinc-300'}"
-		>
-			Codex ({countHistory('codex')})
-		</button>
-		<button 
-			onclick={() => (historyFilter = 'deepseek')}
-			class="py-0.5 rounded transition-colors text-center cursor-pointer {historyFilter === 'deepseek' ? 'bg-zinc-800 text-violet-400 font-medium' : 'text-zinc-500 hover:text-zinc-300'}"
-		>
-			R1 ({countHistory('deepseek')})
-		</button>
-		<button 
-			onclick={() => (historyFilter = 'both')}
-			class="py-0.5 rounded transition-colors text-center cursor-pointer {historyFilter === 'both' ? 'bg-zinc-800 text-indigo-400 font-medium' : 'text-zinc-500 hover:text-zinc-300'}"
-		>
-			Dual ({countHistory('both')})
-		</button>
-		<button 
-			onclick={() => (historyFilter = 'consensus')}
-			class="py-0.5 rounded transition-colors text-center cursor-pointer {historyFilter === 'consensus' ? 'bg-zinc-800 text-amber-400 font-medium' : 'text-zinc-500 hover:text-zinc-300'}"
-		>
-			Loop ({countHistory('consensus')})
-		</button>
+	<!-- Single-Line Crisp Filter Pills -->
+	<div class="flex items-center gap-1 p-1 bg-slate-100/80 rounded-xl text-[11px]">
+		{#each filterPills as pill (pill.id)}
+			<button
+				type="button"
+				onclick={() => (historyFilter = pill.id)}
+				class="flex-1 py-1 rounded-lg text-center transition-all cursor-pointer whitespace-nowrap {historyFilter === pill.id ? 'bg-white text-slate-900 font-semibold shadow-2xs' : 'text-slate-500 hover:text-slate-800'}"
+			>
+				{pill.label}
+			</button>
+		{/each}
 	</div>
 
 	<!-- History Items List -->
-	<div class="flex flex-col gap-1.5 max-h-[380px] overflow-y-auto pr-0.5">
-		{#each filteredActiveJobs as job}
+	<div class="flex flex-col gap-1.5 max-h-[420px] overflow-y-auto pr-0.5">
+		{#each filteredActiveJobs as job (job.id)}
 			<button
+				type="button"
 				onclick={() => (job.status === 'running' && onWatchJob ? onWatchJob(job) : onOpenQueue && onOpenQueue())}
-				class="w-full text-left p-2.5 rounded-lg text-xs transition-colors border flex flex-col gap-1 cursor-pointer {job.status === 'running' ? 'bg-zinc-900 border-emerald-500/50 hover:bg-zinc-850 text-zinc-100' : 'bg-zinc-900 border-amber-500/50 hover:bg-zinc-850 text-zinc-200'}"
+				class="tactile-btn w-full text-left p-2.5 rounded-xl text-xs border flex flex-col gap-1 cursor-pointer {job.status === 'running' ? 'bg-emerald-50/70 border-emerald-200 text-slate-900' : 'bg-amber-50/70 border-amber-200 text-slate-900'}"
 			>
 				<div class="flex items-center justify-between font-mono text-[10px]">
-					<span class="px-1.5 py-0.2 rounded font-medium flex items-center gap-1 {job.status === 'running' ? 'bg-emerald-950/60 text-emerald-300 border border-emerald-800/60' : 'bg-amber-950/60 text-amber-300 border border-amber-800/60'}">
+					<span class="px-1.5 py-0.5 rounded-md font-medium flex items-center gap-1 {job.status === 'running' ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}">
 						{#if job.status === 'running'}
-							<RefreshCw class="size-2.5 animate-spin" strokeWidth={1.5} />
+							<RefreshCw class="size-2.5 animate-spin" strokeWidth={2} />
 							<span>Running · {getActiveJobBadge(job.provider)}</span>
 						{:else}
-							<Clock class="size-2.5" strokeWidth={1.5} />
+							<Clock class="size-2.5" strokeWidth={2} />
 							<span>Queued · {getActiveJobBadge(job.provider)}</span>
 						{/if}
 					</span>
-					<span class="text-[10px] font-mono text-zinc-400">LIVE</span>
+					<span class="text-[10px] font-semibold text-emerald-600">LIVE</span>
 				</div>
-				<div class="text-[11px] line-clamp-2 text-zinc-100 font-sans leading-snug font-medium">
+				<div class="text-xs line-clamp-2 text-slate-800 leading-snug font-medium">
 					{job.prompt || '(No prompt)'}
 				</div>
 				{#if job.stage}
-					<div class="text-[10px] text-zinc-400 font-mono truncate">
-						{job.stage}
-					</div>
+					<div class="text-[10px] text-slate-500 font-mono truncate">{job.stage}</div>
 				{/if}
-				<div class="flex items-center justify-between font-mono text-[10px] text-zinc-500 pt-0.5">
-					<span class="truncate max-w-[130px]">{formatWorkspaceLabel(job.workspace)}</span>
-					<span class="text-zinc-300 hover:underline">View live →</span>
-				</div>
 			</button>
 		{/each}
 
 		{#each filteredHistory as item (item.id)}
 			{@const badge = getBadgeInfo(item)}
 			<div
-				class="group relative w-full text-left p-2.5 rounded-lg text-xs transition-all duration-150 border flex flex-col gap-1 cursor-pointer {selectedTaskId === item.id ? 'bg-zinc-800/90 border-zinc-600 text-zinc-100 shadow-xs' : 'bg-zinc-950/40 border-zinc-850 text-zinc-400 hover:bg-zinc-850/50 hover:border-zinc-700 hover:text-zinc-200'}"
+				class="group relative w-full text-left p-2.5 rounded-xl text-xs transition-all duration-150 border flex flex-col gap-1.5 cursor-pointer {selectedTaskId === item.id ? 'bg-indigo-50/70 border-indigo-200 text-slate-900 shadow-2xs' : 'bg-white border-slate-200/70 text-slate-700 hover:bg-slate-50/90 hover:border-slate-300/80'}"
 				role="button"
 				tabindex="0"
 				onclick={() => onSelectTask(item)}
@@ -326,30 +313,30 @@
 						onSelectTask(item);
 					}
 				}}
-				title={`Workspace: ${formatWorkspaceLabel(item.workspace)} | Tokens: ${fmtTokens(getNetTokens(item.tokens))} net (${fmtTokens(item.tokens?.total_tokens)} total)\n${item.prompt || ''}`}
+				title={`Workspace: ${formatWorkspaceLabel(item.workspace)} | Tokens: ${fmtTokens(getNetTokens(item.tokens))} net\n${item.prompt || ''}`}
 			>
 				<div class="flex items-center justify-between gap-1.5 font-mono text-[10px]">
-					<div class="flex items-center gap-1 min-w-0 flex-wrap">
-						<span class="px-1.5 py-0.2 rounded font-medium shrink-0 {badge.class}">
+					<div class="flex items-center gap-1 min-w-0">
+						<span class="px-1.5 py-0.5 rounded-md font-medium truncate max-w-[125px] {badge.class}">
 							{badge.label}
 						</span>
 						{#if item.parentTaskId}
-							<span class="px-1 py-0.2 rounded bg-sky-950/60 text-sky-300 border border-sky-500/30 flex items-center gap-0.5" title="Follow-up thread">
+							<span class="px-1 py-0.5 rounded-md bg-sky-50 text-sky-600 border border-sky-200" title="Follow-up thread">
 								<CornerDownRight class="size-2.5" />
 							</span>
 						{/if}
 						{#if item.attachments && item.attachments.length > 0}
 							<span
-								class="px-1 py-0.2 rounded bg-indigo-950/60 text-indigo-300 border border-indigo-500/40 flex items-center gap-0.5 shrink-0"
-								title={item.attachments.map(a => a.name).join(', ')}
+								class="px-1 py-0.5 rounded-md bg-slate-100 text-slate-600 flex items-center gap-0.5 shrink-0"
+								title={item.attachments.map((a) => a.name).join(', ')}
 							>
-								<Paperclip class="size-2.5" strokeWidth={1.5} />
+								<Paperclip class="size-2.5" strokeWidth={1.75} />
 								<span>{item.attachments.length}</span>
 							</span>
 						{/if}
 					</div>
-					<div class="flex items-center gap-1.5 shrink-0">
-						<span class="text-zinc-500">{formatTime(item.timestamp)}</span>
+					<div class="flex items-center gap-1 shrink-0">
+						<span class="text-slate-400">{formatTime(item.timestamp)}</span>
 						{#if onDeleteTask}
 							<button
 								type="button"
@@ -357,7 +344,7 @@
 									e.stopPropagation();
 									onDeleteTask(item.id);
 								}}
-								class="opacity-0 group-hover:opacity-100 p-0.5 rounded text-zinc-500 hover:text-rose-400 hover:bg-rose-950/40 transition-all cursor-pointer"
+								class="opacity-0 group-hover:opacity-100 p-0.5 rounded text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-all cursor-pointer"
 								title="ลบออกจากประวัติ"
 							>
 								<Trash2 class="size-2.5" />
@@ -365,39 +352,40 @@
 						{/if}
 					</div>
 				</div>
-				<div class="text-[11px] truncate text-zinc-200 font-sans leading-snug">
+
+				<div class="text-[12px] line-clamp-2 text-slate-800 leading-snug font-medium">
 					{item.prompt || '(No prompt)'}
 				</div>
-				<div class="flex items-center justify-between font-mono text-[10px] text-zinc-500 pt-0.5">
-					<span class="truncate max-w-[115px]" title={item.workspace}>{formatWorkspaceLabel(item.workspace)}</span>
+
+				<div class="flex items-center justify-between font-mono text-[10px] text-slate-400">
+					<span class="truncate max-w-[115px]">{formatWorkspaceLabel(item.workspace)}</span>
 					<div class="flex items-center gap-1.5">
 						{#if item.durationMs}
-							<span class="text-zinc-500">{formatDuration(item.durationMs)}</span>
+							<span>{formatDuration(item.durationMs)}</span>
 						{/if}
-						<span class="text-zinc-400" title="Net: {fmtTokens(getNetTokens(item.tokens))} | Total: {fmtTokens(item.tokens?.total_tokens)}">
-							{fmtTokens(getNetTokens(item.tokens))} net
-						</span>
+						<span class="text-slate-500">{fmtTokens(getNetTokens(item.tokens))} net</span>
 					</div>
 				</div>
 			</div>
 		{:else}
 			{#if filteredActiveJobs.length === 0}
-				<div class="text-[11px] text-zinc-500 py-6 text-center flex flex-col items-center gap-1.5">
+				<div class="text-xs text-slate-400 py-8 text-center flex flex-col items-center gap-2">
 					<span>
 						{#if searchQuery}
-							No results for "{searchQuery}"
+							ไม่พบประวัติที่ตรงกับ "{searchQuery}"
 						{:else if activeWs && activeWs !== 'all' && activeWs !== 'auto-temp'}
-							No history in {activeWs}
+							ยังไม่มีประวัติใน {activeWs}
 						{:else}
-							No history items found
+							ยังไม่มีประวัติการใช้งาน
 						{/if}
 					</span>
 					{#if activeWs && activeWs !== 'all' && activeWs !== 'auto-temp' && onClearWorkspaceFilter}
-						<button 
+						<button
+							type="button"
 							onclick={onClearWorkspaceFilter}
-							class="text-[11px] px-2 py-0.5 rounded bg-zinc-800 text-zinc-300 border border-zinc-700 hover:bg-zinc-700 cursor-pointer transition-colors"
+							class="text-[11px] px-2.5 py-1 rounded-lg bg-slate-100 text-slate-700 hover:bg-slate-200 cursor-pointer transition-colors"
 						>
-							Show all history
+							ดูประวัติทั้งหมด
 						</button>
 					{/if}
 				</div>

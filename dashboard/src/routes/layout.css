@@ -1,14 +1,33 @@
 @import 'tailwindcss';
 
+@theme {
+	--font-sans: 'IBM Plex Sans Thai', 'Inter', ui-sans-serif, system-ui, -apple-system, sans-serif;
+	--font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
 @layer base {
 	:root {
-		color-scheme: dark;
+		color-scheme: light;
+	}
+
+	body {
+		font-family: var(--font-sans);
+		background-color: #f7f8fa;
+		color: #0f172a;
 	}
 
 	* {
 		scrollbar-width: thin;
-		scrollbar-color: rgba(63, 63, 70, 0.7) transparent;
+		scrollbar-color: rgba(148, 163, 184, 0.45) transparent;
 	}
+}
+
+.surface-card {
+	background-color: #ffffff;
+	border: 1px solid rgba(226, 232, 240, 0.9);
+	box-shadow:
+		0 1px 2px rgba(15, 23, 42, 0.04),
+		0 6px 20px -6px rgba(15, 23, 42, 0.05);
 }
 
 @keyframes shimmer {
@@ -32,10 +51,10 @@
 @keyframes radar-ping {
 	0% {
 		transform: scale(1);
-		opacity: 0.75;
+		opacity: 0.7;
 	}
 	75%, 100% {
-		transform: scale(2.2);
+		transform: scale(2.3);
 		opacity: 0;
 	}
 }
@@ -43,7 +62,7 @@
 @keyframes float-in {
 	0% {
 		opacity: 0;
-		transform: translateY(8px) scale(0.99);
+		transform: translateY(8px) scale(0.992);
 	}
 	100% {
 		opacity: 1;
@@ -63,9 +82,9 @@
 .animate-shimmer {
 	background: linear-gradient(
 		90deg,
-		rgba(39, 39, 42, 0.5) 25%,
-		rgba(63, 63, 70, 0.7) 50%,
-		rgba(39, 39, 42, 0.5) 75%
+		rgba(241, 245, 249, 0.95) 25%,
+		rgba(226, 232, 240, 0.85) 50%,
+		rgba(241, 245, 249, 0.95) 75%
 	);
 	background-size: 200% 100%;
 	animation: shimmer 1.6s ease-in-out infinite;

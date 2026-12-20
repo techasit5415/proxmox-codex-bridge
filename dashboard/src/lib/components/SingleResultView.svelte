@@ -13,57 +13,61 @@
 	let { result, onViewDiffTab }: Props = $props();
 
 	let parsed = $derived(extractThoughtAndBody(result.logs || ''));
-	let isDS = $derived(result.provider?.includes('DeepSeek'));
+	let isDS = $derived(Boolean(result.provider?.includes('DeepSeek') || result.provider?.includes('KMITL')));
 </script>
 
-<div class="flex flex-col gap-3 font-sans text-xs">
-	<!-- Model Indicator Header -->
-	<div class="p-2.5 rounded-lg border {isDS ? 'bg-violet-950/40 border-violet-900/50 text-violet-200' : 'bg-zinc-900 border-zinc-800 text-zinc-200'} flex items-center justify-between font-mono">
-		<div class="flex items-center gap-2">
-			<span class="w-2 h-2 rounded-full {isDS ? 'bg-violet-400' : 'bg-emerald-400'}"></span>
-			<span class="font-bold text-xs">{result.provider || 'Codex'}</span>
+<div class="flex flex-col gap-4 font-sans animate-float-in">
+	<!-- Clean Model Meta Strip -->
+	<div class="px-3.5 py-2.5 rounded-xl border {isDS ? 'bg-violet-50/70 border-violet-200/80 text-violet-900' : 'bg-slate-50 border-slate-200/80 text-slate-800'} flex items-center justify-between gap-2 flex-wrap text-xs">
+		<div class="flex items-center gap-2 min-w-0">
+			<span class="size-2 rounded-full {isDS ? 'bg-violet-500' : 'bg-emerald-500'} shrink-0"></span>
+			<span class="font-semibold truncate">{result.provider || 'Codex'}</span>
 			{#if result.branch}
-				<span class="text-[10px] px-1.5 py-0.2 rounded {isDS ? 'bg-violet-900/60 text-violet-300' : 'bg-zinc-800 text-zinc-400'}">{result.branch}</span>
+				<span class="text-[11px] px-2 py-0.5 rounded-md font-mono truncate max-w-[220px] {isDS ? 'bg-white/80 text-violet-700 border border-violet-200/70' : 'bg-white text-slate-500 border border-slate-200'}">
+					{result.branch}
+				</span>
 			{/if}
 		</div>
 		{#if result.tokens?.total_tokens}
-			<span class="text-[11px] {isDS ? 'text-violet-300' : 'text-emerald-400'}">{fmtTokenBadge(result.tokens)}</span>
+			<span class="text-[11px] font-mono {isDS ? 'text-violet-700' : 'text-emerald-700'} shrink-0">
+				{fmtTokenBadge(result.tokens)}
+			</span>
 		{/if}
 	</div>
 
-	<!-- Model Thinking Card (Collapsible) -->
+	<!-- Model Thinking (Collapsible) -->
 	{#if parsed.thoughts}
 		<ChainOfThought thoughts={parsed.thoughts} defaultExpanded={false} />
 	{/if}
 
-	<!-- Actual Model Response / Output -->
-	<div class="rounded-lg border border-zinc-800 bg-zinc-900/40 p-4 flex flex-col gap-2.5">
-		<div class="flex items-center justify-between text-xs pb-2 border-b border-zinc-800/80">
-			<span class="font-semibold text-zinc-100 flex items-center gap-1.5 font-mono">
-				<span class="text-emerald-400">●</span>
-				<span>Model Response / คำตอบการวิเคราะห์</span>
+	<!-- Editorial Response Body -->
+	<div class="rounded-2xl border border-slate-200/80 bg-white p-5 flex flex-col gap-3 shadow-2xs">
+		<div class="flex items-center justify-between text-xs pb-2.5 border-b border-slate-100">
+			<span class="font-semibold text-slate-900 flex items-center gap-2">
+				<span class="size-2 rounded-full bg-emerald-500"></span>
+				<span>คำตอบและการวิเคราะห์</span>
 			</span>
-			{#if result.diff && result.diff !== '(No tracked files modified)'}
-				<button 
+			{#if result.diff && result.diff !== '(No tracked files modified)' && result.diff !== '(No files modified)'}
+				<button
+					type="button"
 					onclick={onViewDiffTab}
-					class="text-[11px] px-2 py-0.5 rounded bg-zinc-800 hover:bg-zinc-700 text-zinc-300 flex items-center gap-1 font-mono transition cursor-pointer"
+					class="tactile-btn text-[11px] px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200/80 text-slate-700 flex items-center gap-1 font-medium cursor-pointer"
 				>
 					<span>View Git Diff</span>
-					<ChevronRight class="w-3 h-3 text-zinc-400" />
+					<ChevronRight class="size-3 text-slate-400" />
 				</button>
 			{/if}
 		</div>
 
 		{#if parsed.body}
-			<div class="text-zinc-200 whitespace-pre-wrap leading-relaxed font-mono text-xs select-text">
+			<div class="text-slate-800 whitespace-pre-wrap leading-7 font-sans text-[14px] select-text">
 				{parsed.body}
 			</div>
 		{:else}
-			<div class="text-zinc-500 italic py-2 font-mono">No response body recorded.</div>
+			<div class="text-slate-400 italic py-2 text-xs">No response body recorded.</div>
 		{/if}
 	</div>
 
-	<!-- Diff preview if present -->
 	{#if result.diff}
 		<DiffViewer diff={result.diff} branch={result.branch} providerColor={isDS ? 'violet' : 'emerald'} collapsible={true} />
 	{/if}

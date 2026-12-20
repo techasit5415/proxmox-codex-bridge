@@ -690,7 +690,7 @@
 	});
 </script>
 
-<div class="min-h-screen bg-zinc-950 text-zinc-100 antialiased font-sans flex flex-col selection:bg-indigo-500/30 selection:text-indigo-200">
+<div class="min-h-screen bg-[#F7F8FA] bg-[radial-gradient(ellipse_at_top,_rgba(79,70,229,0.045),_transparent_55%)] text-slate-900 antialiased font-sans flex flex-col selection:bg-indigo-500/15 selection:text-indigo-900">
 	<!-- Top Navbar -->
 	<Header 
 		activeWs={activeWs === 'all' || activeWs === 'auto-temp' ? 'global' : activeWs} 

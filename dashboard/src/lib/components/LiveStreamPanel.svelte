@@ -47,25 +47,24 @@
 <div
 	in:fly={{ y: 12, duration: 260, easing: cubicOut }}
 	out:slide={{ duration: 200 }}
-	class="rounded-xl border border-amber-500/30 bg-zinc-950/95 shadow-lg shadow-amber-950/10 overflow-hidden"
+	class="surface-card rounded-2xl border-amber-200/90 overflow-hidden"
 >
-	<!-- Top live header -->
-	<div class="px-4 py-2.5 border-b border-zinc-800/80 bg-zinc-900/60 flex items-center justify-between gap-3 flex-wrap">
+	<div class="px-4 py-3 border-b border-slate-100 bg-amber-50/50 flex items-center justify-between gap-3 flex-wrap">
 		<div class="flex items-center gap-2.5 min-w-0">
 			<span class="relative flex size-2.5 shrink-0">
-				<span class="animate-radar absolute inline-flex h-full w-full rounded-full bg-amber-400 opacity-75"></span>
-				<span class="relative inline-flex rounded-full size-2.5 bg-amber-400"></span>
+				<span class="animate-radar absolute inline-flex h-full w-full rounded-full bg-amber-500 opacity-75"></span>
+				<span class="relative inline-flex rounded-full size-2.5 bg-amber-500"></span>
 			</span>
-			<span class="text-xs font-medium text-zinc-100 truncate">{stage || 'Processing task...'}</span>
-			<span class="hidden sm:inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-zinc-800/90 border border-zinc-700/70 text-[10px] font-mono text-zinc-300">
-				<Sparkles class="size-2.5 text-amber-400" />
+			<span class="text-xs font-semibold text-slate-800 truncate">{stage || 'กำลังประมวลผล...'}</span>
+			<span class="hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white border border-slate-200 text-[10px] font-mono text-slate-600">
+				<Sparkles class="size-2.5 text-amber-500" />
 				{provider}
 			</span>
 		</div>
 
 		<div class="flex items-center gap-2 shrink-0">
-			<span class="inline-flex items-center gap-1 text-[11px] font-mono text-zinc-400 tabular-nums px-2 py-0.5 rounded bg-zinc-900 border border-zinc-800">
-				<Clock class="size-3 text-zinc-500" />
+			<span class="inline-flex items-center gap-1 text-[11px] font-mono text-slate-500 tabular-nums px-2 py-0.5 rounded-full bg-white border border-slate-200">
+				<Clock class="size-3 text-slate-400" />
 				{elapsedText}
 			</span>
 
@@ -74,8 +73,7 @@
 					type="button"
 					disabled={isCancelling}
 					onclick={onCancel}
-					class="tactile-btn inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-medium border border-rose-500/40 bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 disabled:opacity-50 cursor-pointer"
-					title="หยุดการทำงานของ task นี้ทันที"
+					class="tactile-btn inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-medium border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 disabled:opacity-50 cursor-pointer"
 				>
 					<Square class="size-3 fill-current" />
 					<span>{isCancelling ? 'Stopping...' : 'Stop'}</span>
@@ -84,42 +82,41 @@
 		</div>
 	</div>
 
-	<!-- Live Streaming Body -->
-	<div class="p-3.5 space-y-2.5 max-h-[340px] overflow-y-auto font-mono text-xs">
+	<div class="p-4 space-y-3 max-h-[340px] overflow-y-auto bg-white">
 		{#if thinkingStream}
-			<div class="rounded-lg border border-violet-500/20 bg-violet-950/15 overflow-hidden">
+			<div class="rounded-xl border border-violet-200/80 bg-violet-50/50 overflow-hidden">
 				<button
 					type="button"
 					onclick={() => (showThinking = !showThinking)}
-					class="w-full px-3 py-1.5 flex items-center justify-between text-[11px] text-violet-300 hover:bg-violet-500/10 transition-colors cursor-pointer"
+					class="w-full px-3.5 py-2 flex items-center justify-between text-xs text-violet-800 hover:bg-violet-100/50 transition-colors cursor-pointer"
 				>
 					<span class="flex items-center gap-1.5 font-medium">
-						<Brain class="size-3.5 text-violet-400" />
-						Live Reasoning Stream ({thinkingStream.length.toLocaleString()} chars)
+						<Brain class="size-3.5 text-violet-600" />
+						Live Reasoning ({thinkingStream.length.toLocaleString()} chars)
 					</span>
-					<span class="text-[10px] text-violet-400/80">{showThinking ? 'Hide' : 'Show'}</span>
+					<span class="text-[11px] text-violet-600">{showThinking ? 'Hide' : 'Show'}</span>
 				</button>
 				{#if showThinking}
-					<div transition:slide={{ duration: 160 }} class="px-3 pb-2.5 text-[11px] text-violet-200/80 whitespace-pre-wrap leading-relaxed max-h-36 overflow-y-auto">
-						{thinkingStream.slice(-1800)}<span class="inline-block w-1.5 h-3.5 bg-violet-400 align-middle ml-0.5 animate-cursor-blink"></span>
+					<div transition:slide={{ duration: 160 }} class="px-3.5 pb-3 text-[11.5px] font-mono text-violet-950/80 whitespace-pre-wrap leading-relaxed max-h-36 overflow-y-auto">
+						{thinkingStream.slice(-1800)}<span class="inline-block w-1.5 h-3.5 bg-violet-500 align-middle ml-0.5 animate-cursor-blink"></span>
 					</div>
 				{/if}
 			</div>
 		{/if}
 
 		{#if contentStream}
-			<div class="rounded-lg border border-zinc-800/90 bg-zinc-900/50 p-3">
-				<div class="flex items-center gap-1.5 text-[10px] uppercase tracking-wider text-emerald-400 mb-1.5 font-semibold">
+			<div class="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5">
+				<div class="flex items-center gap-1.5 text-[10px] uppercase tracking-wider text-emerald-700 mb-1.5 font-semibold">
 					<Terminal class="size-3" />
-					<span>Live Output Stream</span>
+					<span>Live Output</span>
 				</div>
-				<pre class="text-[11px] text-zinc-200 whitespace-pre-wrap leading-relaxed break-words">{contentStream.slice(-2600)}<span class="inline-block w-1.5 h-3.5 bg-emerald-400 align-middle ml-0.5 animate-cursor-blink"></span></pre>
+				<pre class="text-xs font-mono text-slate-800 whitespace-pre-wrap leading-relaxed break-words">{contentStream.slice(-2600)}<span class="inline-block w-1.5 h-3.5 bg-emerald-600 align-middle ml-0.5 animate-cursor-blink"></span></pre>
 			</div>
 		{:else if !thinkingStream}
-			<div class="space-y-2 py-2">
-				<div class="h-3 w-3/4 rounded animate-shimmer"></div>
-				<div class="h-3 w-1/2 rounded animate-shimmer"></div>
-				<div class="h-3 w-5/6 rounded animate-shimmer"></div>
+			<div class="space-y-2.5 py-2">
+				<div class="h-3.5 w-3/4 rounded-md animate-shimmer"></div>
+				<div class="h-3.5 w-1/2 rounded-md animate-shimmer"></div>
+				<div class="h-3.5 w-5/6 rounded-md animate-shimmer"></div>
 			</div>
 		{/if}
 	</div>

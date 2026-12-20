@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { slide } from 'svelte/transition';
 	import { Brain, ChevronDown, ChevronRight } from 'lucide-svelte';
 
 	interface Props {
@@ -14,30 +15,34 @@
 </script>
 
 {#if thoughts}
-	<div class="rounded-lg border border-violet-900/50 bg-violet-950/25 p-3 flex flex-col gap-2 font-mono">
-		<button 
+	<div class="rounded-xl border border-violet-200/80 bg-violet-50/50 p-3 flex flex-col gap-2">
+		<button
+			type="button"
 			onclick={() => (expanded = !expanded)}
-			class="flex items-center justify-between text-violet-300 text-xs font-semibold cursor-pointer select-none"
+			class="flex items-center justify-between text-violet-800 text-xs font-semibold cursor-pointer select-none"
 		>
 			<div class="flex items-center gap-2">
-				<Brain class="w-4 h-4 text-violet-400" />
+				<Brain class="size-4 text-violet-600" strokeWidth={1.75} />
 				<span>Chain of Thought (กระบวนการคิด)</span>
-				<span class="text-[10px] px-1.5 py-0.2 rounded bg-violet-900/60 text-violet-300 border border-violet-800/60 font-mono">
+				<span class="text-[10px] px-2 py-0.5 rounded-full bg-white text-violet-600 border border-violet-200/80 font-mono font-medium">
 					{thoughts.length.toLocaleString()} chars
 				</span>
 			</div>
-			<div class="flex items-center gap-1 text-[11px] text-violet-400 font-medium">
-				<span>{expanded ? 'Collapse' : 'Expand Thoughts'}</span>
+			<div class="flex items-center gap-1 text-[11px] text-violet-600 font-medium">
+				<span>{expanded ? 'ซ่อน' : 'ดูขั้นตอนคิด'}</span>
 				{#if expanded}
-					<ChevronDown class="w-3.5 h-3.5" />
+					<ChevronDown class="size-3.5" />
 				{:else}
-					<ChevronRight class="w-3.5 h-3.5" />
+					<ChevronRight class="size-3.5" />
 				{/if}
 			</div>
 		</button>
 
 		{#if expanded}
-			<div class="pt-2.5 border-t border-violet-900/30 text-violet-200/90 whitespace-pre-wrap leading-relaxed max-h-72 overflow-y-auto pr-1 selection:bg-violet-500/25 text-[11px]">
+			<div
+				transition:slide={{ duration: 180 }}
+				class="pt-2.5 border-t border-violet-200/60 text-violet-950/80 whitespace-pre-wrap leading-relaxed max-h-72 overflow-y-auto pr-1 font-mono text-[11.5px]"
+			>
 				{thoughts}
 			</div>
 		{/if}

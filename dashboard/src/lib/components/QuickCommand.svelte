@@ -16,20 +16,24 @@
 	}
 </script>
 
-<div class="rounded-lg border border-zinc-800 bg-zinc-900/30 p-3 flex flex-col gap-2">
-	<span class="text-[11px] font-medium text-zinc-400">Quick Command</span>
-	<div class="flex gap-1.5">
-		<input 
-			type="text" 
+<div class="surface-card rounded-2xl p-3.5 flex flex-col gap-2 animate-float-in">
+	<div class="flex items-center justify-between text-[11px]">
+		<span class="font-semibold text-slate-700">Quick Terminal Command</span>
+		<span class="font-mono text-slate-400">{activeWs}</span>
+	</div>
+	<div class="flex gap-2">
+		<input
+			type="text"
 			bind:value={cmd}
 			placeholder="npm test, git status..."
 			onkeydown={(e) => e.key === 'Enter' && handleRun()}
-			class="w-full px-2.5 py-1 bg-zinc-950 border border-zinc-800 rounded text-xs font-mono text-zinc-200 focus:outline-none focus:border-zinc-700 placeholder:text-zinc-600"
+			class="w-full px-3 py-1.5 bg-slate-50 focus:bg-white border border-slate-200 focus:border-slate-400 rounded-xl text-xs font-mono text-slate-800 focus:outline-none placeholder:text-slate-400 transition-colors"
 		/>
-		<button 
+		<button
+			type="button"
 			onclick={handleRun}
 			disabled={isRunning || !cmd.trim()}
-			class="px-2.5 py-1 bg-zinc-800 hover:bg-zinc-700 disabled:opacity-50 text-xs rounded font-medium text-zinc-300 transition cursor-pointer"
+			class="tactile-btn px-3.5 py-1.5 bg-slate-900 hover:bg-slate-800 disabled:bg-slate-200 disabled:text-slate-400 text-xs rounded-xl font-medium text-white cursor-pointer"
 		>
 			{isRunning ? '...' : 'Run'}
 		</button>

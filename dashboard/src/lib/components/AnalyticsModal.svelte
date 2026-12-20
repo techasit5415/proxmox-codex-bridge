@@ -53,9 +53,7 @@
 	}
 
 	$effect(() => {
-		if (show) {
-			loadAnalytics();
-		}
+		if (show) loadAnalytics();
 	});
 
 	function formatMs(ms: number): string {
@@ -85,7 +83,7 @@
 {#if show}
 	<div
 		transition:fade={{ duration: 160 }}
-		class="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4"
+		class="fixed inset-0 z-50 bg-slate-900/35 backdrop-blur-xs flex items-center justify-center p-4"
 		role="dialog"
 		aria-modal="true"
 		onclick={(e) => {
@@ -98,16 +96,16 @@
 	>
 		<div
 			transition:scale={{ start: 0.96, duration: 220, easing: cubicOut }}
-			class="w-full max-w-2xl rounded-2xl border border-zinc-800 bg-zinc-950 shadow-2xl overflow-hidden flex flex-col max-h-[88vh]"
+			class="w-full max-w-2xl rounded-2xl border border-slate-200 bg-white shadow-2xl overflow-hidden flex flex-col max-h-[88vh]"
 		>
 			<!-- Header -->
-			<div class="px-5 py-3.5 border-b border-zinc-800/80 flex items-center justify-between bg-zinc-900/50">
+			<div class="px-5 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50/70">
 				<div class="flex items-center gap-2.5">
-					<BarChart3 class="size-4 text-emerald-400" />
-					<h2 class="text-sm font-semibold text-zinc-100">Usage & Latency Analytics</h2>
+					<BarChart3 class="size-4 text-indigo-600" />
+					<h2 class="text-sm font-semibold text-slate-900">Usage & Latency Analytics</h2>
 					{#if analytics}
-						<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-mono bg-zinc-900 border border-zinc-800 text-zinc-400">
-							<Database class="size-2.5 text-emerald-400" />
+						<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-mono bg-white border border-slate-200 text-slate-600">
+							<Database class="size-2.5 text-emerald-600" />
 							{analytics.storageEngine === 'sqlite' ? 'SQLite FTS5' : 'JSON Store'}
 						</span>
 					{/if}
@@ -116,7 +114,7 @@
 					<select
 						bind:value={days}
 						onchange={loadAnalytics}
-						class="bg-zinc-900 border border-zinc-800 rounded-md px-2 py-1 text-[11px] font-mono text-zinc-300 cursor-pointer"
+						class="bg-white border border-slate-200 rounded-lg px-2.5 py-1 text-[11px] font-mono text-slate-700 cursor-pointer"
 					>
 						<option value={7}>Last 7d</option>
 						<option value={14}>Last 14d</option>
@@ -125,7 +123,7 @@
 					<button
 						type="button"
 						onclick={loadAnalytics}
-						class="tactile-btn p-1.5 rounded-md text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800 cursor-pointer"
+						class="tactile-btn p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer"
 						title="Refresh"
 					>
 						<RefreshCw class="size-3.5 {loading ? 'animate-spin' : ''}" />
@@ -133,7 +131,7 @@
 					<button
 						type="button"
 						onclick={onClose}
-						class="tactile-btn p-1.5 rounded-md text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800 cursor-pointer"
+						class="tactile-btn p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer"
 					>
 						<X class="size-4" />
 					</button>
@@ -141,7 +139,7 @@
 			</div>
 
 			<!-- Body -->
-			<div class="p-5 overflow-y-auto space-y-5">
+			<div class="p-5 overflow-y-auto space-y-5 bg-white">
 				{#if loading && !analytics}
 					<div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
 						{#each [1, 2, 3, 4] as _}
@@ -149,51 +147,50 @@
 						{/each}
 					</div>
 				{:else if analytics}
-					<!-- KPI Cards -->
 					<div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
-						<div class="rounded-xl border border-zinc-800/90 bg-zinc-900/40 p-3.5 animate-float-in">
-							<div class="text-[11px] text-zinc-400">Total Tasks</div>
-							<div class="text-xl font-semibold font-mono tabular-nums text-zinc-100 mt-1">{analytics.totalTasks}</div>
-							<div class="text-[10px] text-emerald-400 mt-0.5 flex items-center gap-1">
+						<div class="rounded-xl border border-slate-200/80 bg-slate-50/60 p-3.5 animate-float-in">
+							<div class="text-[11px] text-slate-500">Total Tasks</div>
+							<div class="text-xl font-semibold font-mono tabular-nums text-slate-900 mt-1">{analytics.totalTasks}</div>
+							<div class="text-[10px] text-emerald-600 mt-0.5 flex items-center gap-1 font-medium">
 								<CheckCircle2 class="size-3" />
 								{successRate}% success
 							</div>
 						</div>
 
-						<div class="rounded-xl border border-zinc-800/90 bg-zinc-900/40 p-3.5 animate-float-in">
-							<div class="text-[11px] text-zinc-400">Net Tokens</div>
-							<div class="text-xl font-semibold font-mono tabular-nums text-zinc-100 mt-1">{fmtTokens(analytics.netTokens)}</div>
-							<div class="text-[10px] text-zinc-500 mt-0.5 font-mono">{fmtTokens(analytics.totalTokens)} gross</div>
+						<div class="rounded-xl border border-slate-200/80 bg-slate-50/60 p-3.5 animate-float-in">
+							<div class="text-[11px] text-slate-500">Net Tokens</div>
+							<div class="text-xl font-semibold font-mono tabular-nums text-slate-900 mt-1">{fmtTokens(analytics.netTokens)}</div>
+							<div class="text-[10px] text-slate-400 mt-0.5 font-mono">{fmtTokens(analytics.totalTokens)} gross</div>
 						</div>
 
-						<div class="rounded-xl border border-zinc-800/90 bg-zinc-900/40 p-3.5 animate-float-in">
-							<div class="text-[11px] text-zinc-400">Avg Latency</div>
-							<div class="text-xl font-semibold font-mono tabular-nums text-zinc-100 mt-1">{formatMs(analytics.avgDurationMs)}</div>
-							<div class="text-[10px] text-zinc-500 mt-0.5 flex items-center gap-1">
+						<div class="rounded-xl border border-slate-200/80 bg-slate-50/60 p-3.5 animate-float-in">
+							<div class="text-[11px] text-slate-500">Avg Latency</div>
+							<div class="text-xl font-semibold font-mono tabular-nums text-slate-900 mt-1">{formatMs(analytics.avgDurationMs)}</div>
+							<div class="text-[10px] text-slate-400 mt-0.5 flex items-center gap-1">
 								<Clock class="size-3" />
 								per task
 							</div>
 						</div>
 
-						<div class="rounded-xl border border-zinc-800/90 bg-zinc-900/40 p-3.5 animate-float-in">
-							<div class="text-[11px] text-zinc-400">Failed / Cancelled</div>
-							<div class="text-xl font-semibold font-mono tabular-nums text-zinc-100 mt-1">
-								<span class="text-rose-400">{analytics.failedTasks}</span>
-								<span class="text-zinc-600 text-sm mx-0.5">/</span>
-								<span class="text-amber-400">{analytics.cancelledTasks}</span>
+						<div class="rounded-xl border border-slate-200/80 bg-slate-50/60 p-3.5 animate-float-in">
+							<div class="text-[11px] text-slate-500">Failed / Cancelled</div>
+							<div class="text-xl font-semibold font-mono tabular-nums text-slate-900 mt-1">
+								<span class="text-rose-600">{analytics.failedTasks}</span>
+								<span class="text-slate-300 text-sm mx-0.5">/</span>
+								<span class="text-amber-600">{analytics.cancelledTasks}</span>
 							</div>
-							<div class="text-[10px] text-zinc-500 mt-0.5">tracked in DB</div>
+							<div class="text-[10px] text-slate-400 mt-0.5">tracked in DB</div>
 						</div>
 					</div>
 
-					<!-- Daily Activity Spark Bars -->
-					<div class="rounded-xl border border-zinc-800/90 bg-zinc-900/30 p-4">
+					<!-- Daily Activity -->
+					<div class="rounded-xl border border-slate-200/80 bg-slate-50/40 p-4">
 						<div class="flex items-center justify-between mb-3">
-							<span class="text-xs font-medium text-zinc-200">Daily Task Volume ({days}d)</span>
-							<span class="text-[11px] font-mono text-zinc-500">{analytics.byDay.length} active days</span>
+							<span class="text-xs font-semibold text-slate-800">Daily Task Volume ({days}d)</span>
+							<span class="text-[11px] font-mono text-slate-400">{analytics.byDay.length} active days</span>
 						</div>
 						{#if analytics.byDay.length === 0}
-							<div class="text-xs text-zinc-500 py-6 text-center">No task activity recorded in this window yet.</div>
+							<div class="text-xs text-slate-400 py-6 text-center">No task activity recorded in this window yet.</div>
 						{:else}
 							<div class="flex items-end gap-1.5 h-28 pt-2">
 								{#each analytics.byDay as d (d.day)}
@@ -202,11 +199,11 @@
 										<div class="w-full flex items-end justify-center h-20">
 											<div
 												style="height: {pct}%"
-												class="w-full max-w-[26px] rounded-t-md bg-emerald-500/70 group-hover:bg-emerald-400 transition-all duration-300"
+												class="w-full max-w-[26px] rounded-t-md bg-indigo-500/80 group-hover:bg-indigo-600 transition-all duration-300"
 												title="{d.day}: {d.count} task(s), {fmtTokens(d.tokens)} tokens"
 											></div>
 										</div>
-										<span class="text-[9px] font-mono text-zinc-500 truncate w-full text-center">{d.day.slice(5)}</span>
+										<span class="text-[9px] font-mono text-slate-400 truncate w-full text-center">{d.day.slice(5)}</span>
 									</div>
 								{/each}
 							</div>
@@ -214,28 +211,28 @@
 					</div>
 
 					<!-- Provider Breakdown -->
-					<div class="rounded-xl border border-zinc-800/90 bg-zinc-900/30 p-4 space-y-2.5">
-						<div class="flex items-center gap-1.5 text-xs font-medium text-zinc-200">
-							<Cpu class="size-3.5 text-zinc-400" />
+					<div class="rounded-xl border border-slate-200/80 bg-slate-50/40 p-4 space-y-2.5">
+						<div class="flex items-center gap-1.5 text-xs font-semibold text-slate-800">
+							<Cpu class="size-3.5 text-slate-400" />
 							<span>Breakdown by Provider</span>
 						</div>
 						{#if analytics.byProvider.length === 0}
-							<div class="text-xs text-zinc-500">No provider metrics yet.</div>
+							<div class="text-xs text-slate-400">No provider metrics yet.</div>
 						{:else}
 							<div class="space-y-2.5">
 								{#each analytics.byProvider as p (p.provider)}
 									{@const widthPct = Math.max(6, Math.round((p.count / maxProvCount) * 100))}
 									<div class="space-y-1">
 										<div class="flex items-center justify-between text-[11px]">
-											<span class="text-zinc-200 font-medium truncate pr-2">{p.provider}</span>
-											<span class="font-mono text-zinc-400 shrink-0">
+											<span class="text-slate-700 font-medium truncate pr-2">{p.provider}</span>
+											<span class="font-mono text-slate-500 shrink-0">
 												{p.count} tasks · {fmtTokens(p.totalTokens)} tok · {formatMs(p.avgDurationMs)}
 											</span>
 										</div>
-										<div class="h-1.5 rounded-full bg-zinc-800 overflow-hidden">
+										<div class="h-1.5 rounded-full bg-slate-200 overflow-hidden">
 											<div
 												style="width: {widthPct}%"
-												class="h-full rounded-full bg-gradient-to-r from-emerald-500 to-sky-500 animate-bar-grow"
+												class="h-full rounded-full bg-gradient-to-r from-indigo-500 to-emerald-500 animate-bar-grow"
 											></div>
 										</div>
 									</div>
@@ -245,20 +242,20 @@
 					</div>
 
 					<!-- Discord Webhook Notification Card -->
-					<div class="rounded-xl border border-zinc-800/90 bg-zinc-900/40 p-4 flex items-center justify-between gap-3 flex-wrap">
+					<div class="rounded-xl border border-slate-200/80 bg-slate-50/70 p-4 flex items-center justify-between gap-3 flex-wrap">
 						<div class="flex items-center gap-3">
-							<div class="size-9 rounded-lg border border-zinc-800 bg-zinc-950 flex items-center justify-center">
-								<Bell class="size-4 {discordConfigured ? 'text-emerald-400' : 'text-zinc-500'}" />
+							<div class="size-9 rounded-xl border border-slate-200 bg-white flex items-center justify-center shadow-2xs">
+								<Bell class="size-4 {discordConfigured ? 'text-emerald-600' : 'text-slate-400'}" />
 							</div>
 							<div>
-								<div class="text-xs font-medium text-zinc-100 flex items-center gap-2">
+								<div class="text-xs font-semibold text-slate-900 flex items-center gap-2">
 									<span>Discord Webhook Alerts</span>
-									<span class="px-1.5 py-0.5 rounded text-[10px] font-mono {discordConfigured ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30' : 'bg-zinc-800 text-zinc-400'}">
+									<span class="px-2 py-0.5 rounded-full text-[10px] font-mono {discordConfigured ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-slate-100 text-slate-500'}">
 										{discordConfigured ? 'Connected (.env)' : 'Not configured'}
 									</span>
 								</div>
-								<div class="text-[11px] text-zinc-400 mt-0.5">
-									แจ้งเตือนอัตโนมัติเมื่อ task เสร็จสิ้น, ล้มเหลว หรือถูกยกเลิก (อ่านจาก <code class="text-zinc-300">DISCORD_WEBHOOK_URL</code>)
+								<div class="text-[11px] text-slate-500 mt-0.5">
+									แจ้งเตือนอัตโนมัติเมื่อ task เสร็จสิ้น, ล้มเหลว หรือถูกยกเลิก
 								</div>
 							</div>
 						</div>
@@ -267,7 +264,7 @@
 							type="button"
 							disabled={!discordConfigured || testingDiscord}
 							onclick={sendTestDiscord}
-							class="tactile-btn inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 text-white cursor-pointer"
+							class="tactile-btn inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-medium bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 text-white cursor-pointer shadow-xs"
 						>
 							<Send class="size-3.5" />
 							<span>{testingDiscord ? 'Sending...' : 'Test Ping'}</span>
