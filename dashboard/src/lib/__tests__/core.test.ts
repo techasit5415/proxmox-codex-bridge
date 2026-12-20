@@ -4,6 +4,7 @@ import os from 'os';
 import path from 'path';
 import { applyLocalCodeEdits } from '../localCodeEngine';
 import { renderMarkdownToHtml } from '../markdown';
+import { collectWorkspaceImages } from '../taskRunner';
 import { resolveSafeWorkspace, getSanitizedEnv, slugifyPrompt } from '../runner/workspace';
 import { isSafePublicUrl, sanitizeForApi } from '../runner/web';
 import { validateBranchName, extractGitHubRepoUrl } from '../runner/git';
@@ -229,5 +230,40 @@ describe('XSS-Safe Markdown Renderer', () => {
 		expect(html).toContain('<ul');
 		expect(html).toContain('&lt;script&gt;alert(1)&lt;/script&gt;');
 		expect(html).not.toContain('<script>');
+	});
+});
+
+describe('Codex Built-in Image Harvesting (collectWorkspaceImages)', () => {
+	it('harvests newly generated images from $CODEX_HOME/generated_images into workspace and ignores stale files', () => {
+		const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-img-test-'));
+		try {
+			const wsDir = path.join(tmpRoot, 'ws-space-cat');
+			const codexHome = path.join(tmpRoot, 'codex-home');
+			const codexGenDir = path.join(codexHome, 'generated_images', '2026');
+			fs.mkdirSync(wsDir, { recursive: true });
+			fs.mkdirSync(codexGenDir, { recursive: true });
+
+			// Stale image created 10 minutes before task start
+			const stalePath = path.join(codexGenDir, 'old_cat.png');
+			fs.writeFileSync(stalePath, Buffer.from([0x89, 0x50, 0x4e, 0x47, 1, 2, 3, 4]));
+			const oldDate = new Date(Date.now() - 10 * 60 * 1000);
+			fs.utimesSync(stalePath, oldDate, oldDate);
+
+			const taskStartMs = Date.now();
+
+			// Fresh image created by Codex built-in image_gen
+			const freshPath = path.join(codexGenDir, 'astronaut_cat.png');
+			fs.writeFileSync(freshPath, Buffer.from([0x89, 0x50, 0x4e, 0x47, 5, 6, 7, 8, 9]));
+
+			const urls = collectWorkspaceImages(wsDir, 'ws-space-cat', taskStartMs, [codexHome]);
+
+			expect(urls).toEqual([
+				'/api/workspaces/ws-space-cat/file?path=generated_images%2Fastronaut_cat.png'
+			]);
+			expect(fs.existsSync(path.join(wsDir, 'generated_images', 'astronaut_cat.png'))).toBe(true);
+			expect(fs.existsSync(path.join(wsDir, 'generated_images', 'old_cat.png'))).toBe(false);
+		} finally {
+			fs.rmSync(tmpRoot, { recursive: true, force: true });
+		}
 	});
 });

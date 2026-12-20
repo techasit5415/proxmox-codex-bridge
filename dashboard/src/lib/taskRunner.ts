@@ -2031,11 +2031,90 @@ function slugifyPrompt(prompt: string): string {
 	return `temp-${clean || 'scratch'}-${id}`;
 }
 
-function collectWorkspaceImages(runDir: string, workspaceName: string, sinceMs: number): string[] {
+export function collectWorkspaceImages(
+	runDir: string,
+	workspaceName: string,
+	sinceMs: number,
+	extraCodexHomes?: string[]
+): string[] {
 	const IMAGE_EXT = /\.(png|jpe?g|webp|gif|svg)$/i;
 	const SKIP_DIRS = new Set(['.git', '.worktrees', 'node_modules', 'attachments', '.svelte-kit', 'dist', 'build', '__pycache__']);
+	const CODEX_SKIP_DIRS = new Set(['.git', 'node_modules', 'skills', 'sessions', 'log', 'logs', 'cache']);
 	const found: Array<{ rel: string; mtime: number }> = [];
+	const seenRel = new Set<string>();
+	const cutoffMs = sinceMs - 2000;
 
+	const addFound = (rel: string, mtime: number) => {
+		const norm = rel.replace(/\\/g, '/');
+		if (seenRel.has(norm)) return;
+		seenRel.add(norm);
+		found.push({ rel: norm, mtime });
+	};
+
+	// 1. Harvest built-in Codex image_gen outputs from $CODEX_HOME/generated_images (and $CODEX_HOME/*)
+	// Per Codex imagegen SKILL.md, built-in image_gen saves preview images under $CODEX_HOME/generated_images/...
+	const rawCodexHomes = extraCodexHomes ?? [
+		process.env.CODEX_HOME || '',
+		process.env.HOME ? path.join(process.env.HOME, '.codex') : '',
+		process.platform !== 'win32' ? '/root/.codex' : ''
+	];
+	const codexHomes = Array.from(
+		new Set(rawCodexHomes.map((p) => p.trim()).filter(Boolean).map((p) => path.resolve(p)))
+	);
+
+	const outDir = path.join(runDir, 'generated_images');
+	const copiedSrcPaths = new Set<string>();
+
+	const harvestFromCodexDir = (dir: string, depth = 0, maxDepth = 3) => {
+		if (depth > maxDepth || found.length >= 12) return;
+		try {
+			const entries = fs.readdirSync(dir, { withFileTypes: true });
+			for (const entry of entries) {
+				if (found.length >= 12) break;
+				const full = path.join(dir, entry.name);
+				if (entry.isDirectory()) {
+					if (!CODEX_SKIP_DIRS.has(entry.name)) {
+						harvestFromCodexDir(full, depth + 1, maxDepth);
+					}
+				} else if (entry.isFile() && IMAGE_EXT.test(entry.name)) {
+					const resolvedFull = path.resolve(full);
+					if (copiedSrcPaths.has(resolvedFull)) continue;
+					const stat = fs.statSync(full);
+					if (stat.mtimeMs >= cutoffMs && stat.size > 0 && stat.size <= 20 * 1024 * 1024) {
+						copiedSrcPaths.add(resolvedFull);
+						fs.mkdirSync(outDir, { recursive: true });
+						const safeBase = entry.name.replace(/[^a-zA-Z0-9._-]/g, '_');
+						let destName = safeBase;
+						let destFull = path.join(outDir, destName);
+						if (fs.existsSync(destFull)) {
+							const existingStat = fs.statSync(destFull);
+							if (existingStat.size !== stat.size) {
+								const ext = path.extname(safeBase);
+								const stem = path.basename(safeBase, ext);
+								destName = `${stem}_${Math.floor(stat.mtimeMs)}${ext}`;
+								destFull = path.join(outDir, destName);
+							}
+						}
+						if (path.resolve(full) !== path.resolve(destFull)) {
+							fs.copyFileSync(full, destFull);
+						}
+						addFound(`generated_images/${destName}`, stat.mtimeMs);
+					}
+				}
+			}
+		} catch {}
+	};
+
+	for (const codexHome of codexHomes) {
+		if (!fs.existsSync(codexHome)) continue;
+		const genDir = path.join(codexHome, 'generated_images');
+		if (fs.existsSync(genDir)) {
+			harvestFromCodexDir(genDir, 0, 4);
+		}
+		harvestFromCodexDir(codexHome, 0, 2);
+	}
+
+	// 2. Scan workspace runDir for any newly created or copied images
 	const walk = (dir: string, depth = 0) => {
 		if (depth > 4 || found.length >= 12) return;
 		try {
@@ -2047,9 +2126,9 @@ function collectWorkspaceImages(runDir: string, workspaceName: string, sinceMs: 
 				} else if (entry.isFile() && IMAGE_EXT.test(entry.name)) {
 					const full = path.join(dir, entry.name);
 					const stat = fs.statSync(full);
-					if (stat.mtimeMs >= sinceMs - 1000 && stat.size > 0 && stat.size <= 15 * 1024 * 1024) {
+					if (stat.mtimeMs >= cutoffMs && stat.size > 0 && stat.size <= 20 * 1024 * 1024) {
 						const rel = path.relative(runDir, full).replace(/\\/g, '/');
-						found.push({ rel, mtime: stat.mtimeMs });
+						addFound(rel, stat.mtimeMs);
 					}
 				}
 			}
@@ -2237,6 +2316,8 @@ async function executeTaskPipelineInner(
 		const testEvidence = await runTestGate(target);
 
 		const combinedTokens = addRecordedTokens(codexRes.tokens, deepseekRes.tokens);
+		const generatedImages = collectWorkspaceImages(target, activeWorkspace, timestamp);
+		if (generatedImages.length > 0) codexRes.generatedImages = generatedImages;
 
 		saveTaskToHistory({
 			id: job.id,
@@ -2254,6 +2335,7 @@ async function executeTaskPipelineInner(
 			testEvidence,
 			parentTaskId: job.parentTaskId,
 			durationMs: Date.now() - timestamp,
+			generatedImages: generatedImages.length > 0 ? generatedImages : undefined,
 			attachments: attachmentSummaryMeta
 		});
 
@@ -2266,6 +2348,7 @@ async function executeTaskPipelineInner(
 			deepseek: deepseekRes,
 			tokens: combinedTokens,
 			testEvidence,
+			generatedImages: generatedImages.length > 0 ? generatedImages : undefined,
 			attachments: attachmentSummaryMeta
 		};
 	}
@@ -2454,6 +2537,7 @@ ${mandateRules}`;
 		};
 
 		const combinedTokens = addRecordedTokens(codexProp.tokens, deepseekProp.tokens, deepseekReviewTokens, codexReviewTokens, finalSolution.tokens);
+		const generatedImages = collectWorkspaceImages(target, activeWorkspace, timestamp);
 
 		saveTaskToHistory({
 			id: job.id,
@@ -2470,6 +2554,7 @@ ${mandateRules}`;
 			testEvidence,
 			parentTaskId: job.parentTaskId,
 			durationMs: Date.now() - timestamp,
+			generatedImages: generatedImages.length > 0 ? generatedImages : undefined,
 			attachments: attachmentSummaryMeta
 		});
 
@@ -2484,6 +2569,7 @@ ${mandateRules}`;
 			diff: finalSolution.diff,
 			logs: finalSolution.logs,
 			testEvidence,
+			generatedImages: generatedImages.length > 0 ? generatedImages : undefined,
 			attachments: attachmentSummaryMeta,
 			tokens: combinedTokens
 		};
