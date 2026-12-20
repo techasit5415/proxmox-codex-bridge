@@ -678,11 +678,16 @@ pm2 save
 ### 6. Windows Outbound Local PC Agent (`pc-agent/`)
 - เชื่อมต่อคอมพิวเตอร์ Windows ของคุณเข้ากับ Proxmox Bridge แบบ **Outbound HTTP Long-Polling** (ไม่ต้องเปิดพอร์ตบน Windows ผ่าน NAT / OPNsense ได้ตรงๆ)
 - **ความปลอดภัย 2 ชั้น (Defense-in-Depth):** ยืนยันตัวตนด้วย `PC_AGENT_TOKEN` (`x-agent-token`) และมี **Destructive Command Blocklist** ทั้งฝั่ง Server และฝั่ง Windows (`Format-Volume`, `diskpart`, `shutdown`, `reg delete HKLM`, `rm -rf /` ฯลฯ)
-- **วิธีเปิดใช้งานบน Windows:**
+- **วิธีตั้งค่า Env ถาวรและเปิดใช้งานบน Windows (PowerShell):**
   ```powershell
-  # ตั้ง PC_AGENT_TOKEN ใน /opt/agent-bridge/.env บน Proxmox แล้ว restart PM2
-  node pc-agent/agent.mjs --url "http://192.168.1.254:3001" --token "<PC_AGENT_TOKEN>"
+  # 1) ตั้งค่า User Environment Variable ถาวร (ใช้ single quotes เพื่อกันเครื่องหมาย $ เพี้ยน)
+  [Environment]::SetEnvironmentVariable('PC_AGENT_URL', 'http://192.168.1.254:3001', 'User')
+  [Environment]::SetEnvironmentVariable('PC_AGENT_TOKEN', '<ใส่_TOKEN_ที่ถูกต้องตรงนี้>', 'User')
+
+  # 2) เคลียร์ค่าเก่าในหน้าต่างปัจจุบันแล้วรัน (หรือพิมพ์ bridge หากตั้ง alias ใน $PROFILE แล้ว)
+  $env:PC_AGENT_URL = $null; $env:PC_AGENT_TOKEN = $null; bridge
   ```
+  *(หรือรันตรงโดยไม่ตั้ง Env: `node pc-agent/agent.mjs --url 'http://192.168.1.254:3001' --token '<PC_AGENT_TOKEN>'`)*
 - กดปุ่ม **PC** บน Header เพื่อเปิด **Remote PowerShell Terminal** (พร้อม Quick Actions เช่น `nvidia-smi`, Top CPU, Disk Space) หรือพิมพ์ `/pc <command>` ในช่องแชทหลักได้เลย (ดูรายละเอียดเพิ่มเติมใน [pc-agent/README.md](pc-agent/README.md))
 
 ---

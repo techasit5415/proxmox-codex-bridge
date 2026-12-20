@@ -16,14 +16,26 @@
    PC_AGENT_TOKEN=ใส่รหัสลับให้ตรงกับบน Proxmox
    ```
 
-3. รัน Agent บน Windows:
+3. หรือตั้งเป็น **Windows User Environment Variable ถาวร** (ใช้ **single quotes `'...'`** เพื่อกันเครื่องหมาย `$` เพี้ยนใน PowerShell):
+   ```powershell
+   [Environment]::SetEnvironmentVariable('PC_AGENT_URL', 'http://192.168.1.254:3001', 'User')
+   [Environment]::SetEnvironmentVariable('PC_AGENT_TOKEN', '<ใส่_TOKEN_ที่ถูกต้องตรงนี้>', 'User')
+   $env:PC_AGENT_URL = $null; $env:PC_AGENT_TOKEN = $null
+   ```
+
+4. รัน Agent บน Windows:
    ```powershell
    node pc-agent/agent.mjs
    ```
-   หรือใช้สคริปต์ PowerShell:
+   หรือเพิ่มคำสั่งลัด `bridge` ใน PowerShell `$PROFILE` เพื่อให้พิมพ์แค่ `bridge` จากโฟลเดอร์ไหนก็ได้:
    ```powershell
-   .\pc-agent\start-agent.ps1
+   function bridge {
+       if (-not $env:PC_AGENT_URL) { $env:PC_AGENT_URL = [Environment]::GetEnvironmentVariable('PC_AGENT_URL', 'User') }
+       if (-not $env:PC_AGENT_TOKEN) { $env:PC_AGENT_TOKEN = [Environment]::GetEnvironmentVariable('PC_AGENT_TOKEN', 'User') }
+       node 'I:\Downloads_from_C\MY_proj\proxmox-codex-bridge\pc-agent\agent.mjs' @args
+   }
    ```
+   *(หากต้องการแก้ค่า Env ใหม่ภายหลัง ให้รัน 2 บรรทัด `SetEnvironmentVariable` ด้านบนทับ แล้วเคลียร์ `$env:PC_AGENT_URL = $null; $env:PC_AGENT_TOKEN = $null; bridge`)*
 
 ## การใช้งานจาก Dashboard
 - กดปุ่ม **PC** ที่แถบ Header ด้านบนเพื่อเปิด **Remote PC Terminal**
