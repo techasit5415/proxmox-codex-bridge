@@ -2,7 +2,7 @@ import fs from 'fs';
 import path from 'path';
 import type { AIModelConfig } from './types';
 
-const MODELS_FILE = fs.existsSync('/opt/agent-bridge') 
+const MODELS_FILE = fs.existsSync('/opt/agent-bridge')
 	? '/opt/agent-bridge/models.json'
 	: path.resolve('models.json');
 
@@ -22,7 +22,7 @@ export const DEFAULT_MODELS: AIModelConfig[] = [
 		name: 'DeepSeek R1 (14b GPU)',
 		type: 'ollama',
 		endpoint: 'https://aipass.cskmitl.com/api/chat',
-		apiKey: process.env.KMITL_TOKEN || '',
+		apiKey: 'env:KMITL_TOKEN',
 		modelId: 'deepseek-r1:14b',
 		badge: 'DeepSeek R1',
 		color: 'violet',
@@ -31,6 +31,32 @@ export const DEFAULT_MODELS: AIModelConfig[] = [
 		isBuiltin: true
 	}
 ];
+
+/**
+ * Secret Hygiene: supports `env:VAR_NAME` references in models.json so raw secrets
+ * don't need to be persisted in plaintext on disk.
+ */
+export function resolveModelApiKey(rawKey?: string): string {
+	if (!rawKey) return '';
+	const trimmed = rawKey.trim();
+	if (trimmed.startsWith('env:')) {
+		const varName = trimmed.slice(4).trim();
+		if (/^[A-Z0-9_]+$/i.test(varName)) {
+			return process.env[varName] || '';
+		}
+		return '';
+	}
+	return trimmed;
+}
+
+export function maskApiKeyForClient(rawKey?: string): string {
+	if (!rawKey) return '';
+	const trimmed = rawKey.trim();
+	if (trimmed.startsWith('env:')) {
+		return trimmed; // Safe to show env var reference name (not the secret value)
+	}
+	return trimmed.length > 8 ? `${trimmed.slice(0, 3)}...${trimmed.slice(-4)}` : '••••••••';
+}
 
 export function getModels(): AIModelConfig[] {
 	try {
@@ -47,7 +73,14 @@ export function getModels(): AIModelConfig[] {
 
 export function saveModels(models: AIModelConfig[]) {
 	try {
-		fs.writeFileSync(MODELS_FILE, JSON.stringify(models, null, 2), 'utf8');
+		// Prevent accidentally writing live KMITL_TOKEN back as plaintext for builtin deepseek
+		const sanitized = models.map((m) => {
+			if (m.id === 'deepseek' && m.apiKey && process.env.KMITL_TOKEN && m.apiKey === process.env.KMITL_TOKEN) {
+				return { ...m, apiKey: 'env:KMITL_TOKEN' };
+			}
+			return m;
+		});
+		fs.writeFileSync(MODELS_FILE, JSON.stringify(sanitized, null, 2), 'utf8');
 	} catch (e) {
 		console.error('Failed to save models.json:', e);
 	}

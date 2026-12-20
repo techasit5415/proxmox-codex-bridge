@@ -24,6 +24,11 @@
 	import CloneModal from '../lib/components/CloneModal.svelte';
 	import SettingsModal from '../lib/components/SettingsModal.svelte';
 	import QueueModal from '../lib/components/QueueModal.svelte';
+	import AnalyticsModal from '../lib/components/AnalyticsModal.svelte';
+	import LiveStreamPanel from '../lib/components/LiveStreamPanel.svelte';
+	import FollowUpBanner from '../lib/components/FollowUpBanner.svelte';
+	import ToastStack from '../lib/components/ToastStack.svelte';
+	import { toast } from '../lib/toast.svelte';
 
 	let { data }: { data: PageData } = $props();
 
@@ -35,7 +40,17 @@
 	let models = $state<AIModelConfig[]>([]);
 	let showSettingsModal = $state<boolean>(false);
 	let showQueueModal = $state<boolean>(false);
+	let showAnalyticsModal = $state<boolean>(false);
 	let currentEventSource: EventSource | null = null;
+
+	// Live streaming & follow-up state
+	let activeTaskId = $state<string | null>(null);
+	let activeStartedAt = $state<number | null>(null);
+	let isCancelling = $state<boolean>(false);
+	let thinkingStream = $state<string>('');
+	let contentStream = $state<string>('');
+	let followUpParent = $state<{ id: string; prompt: string } | null>(null);
+	let serverSearchQuery = $state<string>('');
 
 	// History state
 	let history = $state<TaskRecord[]>(data.history || []);
@@ -144,10 +159,13 @@
 		provider = starterProvider;
 	}
 
-	async function fetchHistory(autoSelectLatest = false) {
+	async function fetchHistory(autoSelectLatest = false, searchOverride?: string) {
 		isLoadingHistory = true;
 		try {
-			const res = await fetch('/api/history?summary=true');
+			const q = searchOverride !== undefined ? searchOverride : serverSearchQuery;
+			const params = new URLSearchParams({ summary: 'true', limit: '80' });
+			if (q.trim()) params.set('q', q.trim());
+			const res = await fetch(`/api/history?${params.toString()}`);
 			if (res.ok) {
 				const d = await res.json();
 				history = d.history || [];
@@ -160,6 +178,46 @@
 		} finally {
 			isLoadingHistory = false;
 		}
+	}
+
+	async function handleServerSearch(q: string) {
+		serverSearchQuery = q;
+		await fetchHistory(false, q);
+	}
+
+	async function handleDeleteHistoryTask(taskId: string) {
+		try {
+			const res = await fetch(`/api/history?id=${encodeURIComponent(taskId)}`, { method: 'DELETE' });
+			if (res.ok) {
+				history = history.filter((h) => h.id !== taskId);
+				if (selectedTaskId === taskId) {
+					clearSelectedTask();
+				}
+				toast.info('Removed from history');
+			} else {
+				const d = await res.json().catch(() => ({}));
+				toast.error('Delete failed', d.error || 'Could not remove task');
+			}
+		} catch (e: any) {
+			toast.error('Delete error', e.message);
+		}
+	}
+
+	function handleStartFollowUp() {
+		if (!selectedTaskId) return;
+		const item = history.find((h) => h.id === selectedTaskId);
+		followUpParent = {
+			id: selectedTaskId,
+			prompt: item?.prompt || prompt || selectedTaskId
+		};
+		prompt = '';
+		toast.info('Follow-up thread ready', 'พิมพ์คำถามต่อยอดได้เลย ระบบจะส่งบริบทก่อนหน้าให้ด้วย');
+	}
+
+	function handleRetryCurrentTask() {
+		if (!prompt.trim() || isExecuting) return;
+		followUpParent = null;
+		executeTask();
 	}
 
 	async function selectHistoryTask(item: TaskRecord) {
@@ -259,6 +317,11 @@
 			currentEventSource = null;
 		}
 		isExecuting = true;
+		isCancelling = false;
+		activeTaskId = taskId;
+		activeStartedAt = Date.now();
+		thinkingStream = '';
+		contentStream = '';
 		taskBadge = initialBadge;
 		taskBadgeType = 'running';
 
@@ -274,14 +337,23 @@
 				} else if (event.type === 'stage') {
 					taskBadge = event.stage;
 					fetchStatus();
+				} else if (event.type === 'token') {
+					if (event.channel === 'thinking') {
+						thinkingStream += event.chunk || '';
+					} else {
+						contentStream += event.chunk || '';
+					}
 				} else if (event.type === 'done') {
 					eventSource.close();
 					if (currentEventSource === eventSource) currentEventSource = null;
 					taskBadge = 'Completed';
 					taskBadgeType = 'success';
 					isExecuting = false;
+					isCancelling = false;
+					activeTaskId = null;
 
 					const result = event.result || {};
+					if (result.id) selectedTaskId = result.id;
 					await fetchWorkspaces();
 
 					if (result.mode === 'consensus') {
@@ -306,13 +378,22 @@
 					}
 					fetchStatus();
 					await fetchHistory(false);
+					toast.success('Task completed', `${result.provider || provider} finished`);
 				} else if (event.type === 'error') {
 					eventSource.close();
 					if (currentEventSource === eventSource) currentEventSource = null;
-					taskBadge = 'Failed: ' + (event.error || 'Execution error');
+					const isCancelled = event.status === 'cancelled';
+					taskBadge = isCancelled ? 'Cancelled' : 'Failed: ' + (event.error || 'Execution error');
 					taskBadgeType = 'error';
 					isExecuting = false;
+					isCancelling = false;
+					activeTaskId = null;
 					fetchStatus();
+					if (isCancelled) {
+						toast.warning('Task cancelled', 'หยุดการทำงานเรียบร้อยแล้ว');
+					} else {
+						toast.error('Task failed', event.error || 'Execution error');
+					}
 				}
 			} catch (parseErr) {
 				console.error('SSE Parse Error:', parseErr);
@@ -326,6 +407,8 @@
 				await fetchHistory(true);
 				fetchStatus();
 				isExecuting = false;
+				isCancelling = false;
+				activeTaskId = null;
 				taskBadge = 'Completed';
 				taskBadgeType = 'success';
 			}, 1500);
@@ -345,15 +428,20 @@
 	}
 
 	async function handleCancelQueueJob(taskId: string) {
+		if (taskId === activeTaskId) isCancelling = true;
 		try {
 			const res = await fetch(`/api/task/${encodeURIComponent(taskId)}`, { method: 'DELETE' });
 			const d = await res.json();
 			if (!d.success) {
-				alert(d.error || 'ไม่สามารถยกเลิกคิวได้');
+				toast.error('Cancel failed', d.error || 'ไม่สามารถยกเลิกงานได้');
+				if (taskId === activeTaskId) isCancelling = false;
+			} else {
+				toast.warning('Cancellation sent', d.state === 'running' ? 'กำลังหยุดโปรเซสที่รันอยู่...' : 'นำออกจากคิวแล้ว');
 			}
 			await fetchStatus();
 		} catch (e: any) {
-			alert(e.message);
+			toast.error('Cancel error', e.message);
+			if (taskId === activeTaskId) isCancelling = false;
 		}
 	}
 
@@ -369,6 +457,7 @@
 		try {
 			const targetWs = (activeWs === 'all' || !activeWs) ? 'auto-temp' : activeWs;
 			const payloadAttachments = attachments.length > 0 ? attachments : undefined;
+			const parentId = followUpParent?.id;
 			const res = await fetch('/api/task', {
 				method: 'POST',
 				headers: { 'Content-Type': 'application/json' },
@@ -377,11 +466,13 @@
 					prompt,
 					branch,
 					provider,
+					parentTaskId: parentId,
 					attachments: payloadAttachments
 				})
 			});
 			const d = await res.json();
 			attachments = [];
+			followUpParent = null;
 
 			if (res.status === 202 && d.taskId) {
 				// Immediately refresh status so Queue badge & History top card appear with 0ms delay!
@@ -559,13 +650,15 @@
 
 		const historyInterval = setInterval(async () => {
 			try {
-				const res = await fetch('/api/history?summary=true');
+				const params = new URLSearchParams({ summary: 'true', limit: '80' });
+				if (serverSearchQuery.trim()) params.set('q', serverSearchQuery.trim());
+				const res = await fetch(`/api/history?${params.toString()}`);
 				if (res.ok) {
 					const d = await res.json();
 					history = d.history || [];
 				}
 			} catch (e) {}
-		}, 3000);
+		}, 3500);
 
 		return () => {
 			clearInterval(statusInterval);
@@ -583,6 +676,7 @@
 		{tokenStats} 
 		onOpenSettings={() => (showSettingsModal = true)}
 		onOpenQueue={() => (showQueueModal = true)}
+		onOpenAnalytics={() => (showAnalyticsModal = true)}
 	/>
 
 	<!-- Main Workspace Grid -->
@@ -611,6 +705,8 @@
 				onNewTask={clearSelectedTask}
 				onOpenQueue={() => (showQueueModal = true)}
 				onWatchJob={handleWatchJob}
+				onServerSearch={handleServerSearch}
+				onDeleteTask={handleDeleteHistoryTask}
 			/>
 
 			<QuickCommand 
@@ -622,6 +718,14 @@
 
 		<!-- Main Content Area -->
 		<main class="flex-1 flex flex-col gap-4 min-w-0">
+			{#if followUpParent}
+				<FollowUpBanner
+					parentTaskId={followUpParent.id}
+					parentPrompt={followUpParent.prompt}
+					onClear={() => (followUpParent = null)}
+				/>
+			{/if}
+
 			<TaskInput 
 				bind:prompt 
 				bind:branch 
@@ -637,6 +741,19 @@
 				onSelectWorkspace={selectWorkspace}
 			/>
 
+			{#if isExecuting}
+				<LiveStreamPanel
+					taskId={activeTaskId}
+					stage={taskBadge}
+					{provider}
+					{thinkingStream}
+					{contentStream}
+					startedAt={activeStartedAt}
+					{isCancelling}
+					onCancel={() => activeTaskId && handleCancelQueueJob(activeTaskId)}
+				/>
+			{/if}
+
 			<ResultsViewer 
 				{singleResult} 
 				{dualCodex} 
@@ -647,8 +764,13 @@
 				{taskBadge} 
 				{taskBadgeType}
 				recentHistory={history}
+				{activeWs}
+				canFollowUp={Boolean(selectedTaskId)}
 				onApplyStarter={handleApplyStarter}
 				onSelectHistoryTask={selectHistoryTask}
+				onFollowUp={handleStartFollowUp}
+				onRetry={handleRetryCurrentTask}
+				onGitUpdated={() => activeWs && activeWs !== 'all' && activeWs !== 'auto-temp' && fetchWorkspaceDetails(activeWs)}
 			/>
 		</main>
 	</div>
@@ -679,4 +801,13 @@
 		onWatchJob={handleWatchJob}
 		onCancelJob={handleCancelQueueJob}
 	/>
+
+	<!-- Usage & Latency Analytics Modal -->
+	<AnalyticsModal
+		show={showAnalyticsModal}
+		onClose={() => (showAnalyticsModal = false)}
+	/>
+
+	<!-- Tactile Toast Notification Stack -->
+	<ToastStack />
 </div>

@@ -98,7 +98,7 @@ flowchart TB
         end
 
         TestGate["🛡️ Automated Evidence Test Gate\n(npm test / pytest / syntax check)"]
-        HistoryStore[("📜 tasks_history.json")]
+        HistoryStore[("📜 tasks_history.sqlite\n(Node 22.5+ SQLite FTS5)")]
         CodexCLI["🤖 OpenAI Codex CLI\n(gpt-6.1-sol · Direct Stdin Pipe)"]
     end
 
@@ -652,6 +652,16 @@ pm2 save
 ---
 
 ## 17. 📝 บันทึกประวัติการพัฒนา (Changelog)
+
+### v2.4.0 (Modular Runner, SQLite FTS5, Live Token Streaming, Follow-up Threads, Discord Alerts, Git Actions & Animated UI)
+- **Modular Runner Architecture (`dashboard/src/lib/runner/`)**: แตก `taskRunner.ts` (1,960 บรรทัด) ออกเป็นโมดูลแยกหน้าที่ชัดเจน (`workspace.ts`, `git.ts`, `web.ts`, `attachments.ts`, `codex.ts`, `providers.ts`, `abortRegistry.ts`, `discord.ts`) พร้อมย้าย legacy files (`server.mjs`, `web-server.mjs`) ไปยัง `legacy/`
+- **SQLite FTS5 History Store (`dashboard/src/lib/history.ts`)**: ย้ายจาก JSON limit 50 ไปใช้ `node:sqlite` (`DatabaseSync` บน Node 22.5+) พร้อม FTS5 Full-Text Search, auto-migration จาก `tasks_history.json`, ลบ task รายตัว, เก็บไม่จำกัด และ JSON fallback
+- **Live Token Streaming & Follow-up Threads**: ส่ง token สด (`thinking` / `content`) ผ่าน Redis PubSub → SSE แสดงผลแบบเรียลไทม์บน `LiveStreamPanel.svelte` และรองรับ `parentTaskId` เพื่อถามต่อยอดแบบ Multi-turn Thread
+- **Cancel Running Tasks & Retry**: เพิ่ม `abortRegistry.ts` สำหรับหยุดทั้งงานที่รอในคิวและงานที่กำลังรันอยู่ (`kill` process group + `AbortController`) พร้อมปุ่ม Retry
+- **Discord Webhook Notifications**: แจ้งเตือน rich embed อัตโนมัติเมื่อ task เสร็จสิ้น / ล้มเหลว / ถูกยกเลิก ผ่าน `DISCORD_WEBHOOK_URL` ใน `.env` พร้อม endpoint ทดสอบ `POST /api/notifications/test`
+- **Git Workflow Actions & Usage Analytics**: เพิ่ม `GitActionsBar.svelte` (`GET/POST /api/workspaces/[name]/git`) สำหรับ Switch branch, Commit, Pull, Push, Discard และ `AnalyticsModal.svelte` (`GET /api/analytics`) แสดง KPI, Success Rate, Net Tokens, Avg Latency และกราฟรายวัน
+- **Secret Hygiene & Automated Tests**: รองรับ `env:VAR_NAME` ใน `models.ts`, ลบ dependency ซ้ำ `@lucide/svelte`, และเพิ่ม Vitest test suite (`npm test` ใน `dashboard/`)
+- **Lively UI Micro-Animations**: เพิ่ม motion utilities (`layout.css`), Svelte transitions (`fly`, `scale`, `slide`, `fade`), `ToastStack.svelte`, syntax-colored `DiffViewer.svelte`, และรองรับ `prefers-reduced-motion`
 
 ### v2.3.0 (DeepSeek Web Agent, Auto Pre-Fetcher, Net Token Tracking & Consensus UX Overhaul)
 สรุปรายละเอียดการแก้ไขแยกตามไฟล์และส่วนประกอบ (`แก้ไรไปส่วนไหน`):

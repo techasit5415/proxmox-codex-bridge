@@ -19,11 +19,12 @@ export const GET: RequestHandler = async () => {
 
 export const POST: RequestHandler = async ({ request, url }) => {
 	try {
-		const { workspace, prompt, branch, provider = 'codex', attachments } = (await request.json()) as {
+		const { workspace, prompt, branch, provider = 'codex', parentTaskId, attachments } = (await request.json()) as {
 			workspace?: string;
 			prompt?: string;
 			branch?: string;
 			provider?: string;
+			parentTaskId?: string;
 			attachments?: TaskAttachmentInput[];
 		};
 		if (!prompt?.trim()) {
@@ -42,6 +43,7 @@ export const POST: RequestHandler = async ({ request, url }) => {
 				prompt,
 				branch,
 				provider,
+				parentTaskId: parentTaskId?.trim() || undefined,
 				attachments: stagedAttachments.length > 0 ? stagedAttachments : undefined,
 				status: 'running',
 				createdAt: Date.now()
@@ -56,6 +58,7 @@ export const POST: RequestHandler = async ({ request, url }) => {
 			prompt,
 			provider,
 			branch,
+			parentTaskId: parentTaskId?.trim() || undefined,
 			attachments
 		});
 

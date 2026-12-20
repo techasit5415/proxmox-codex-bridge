@@ -95,12 +95,14 @@ export interface TaskJobData {
 	prompt: string;
 	provider: string;
 	branch?: string;
+	parentTaskId?: string;
 	attachments?: TaskAttachmentMeta[];
 	status: TaskJobStatus;
 	stage?: string;
 	createdAt: number;
 	startedAt?: number;
 	completedAt?: number;
+	durationMs?: number;
 	result?: any;
 	error?: string;
 	testEvidence?: TestEvidence;
@@ -129,7 +131,39 @@ export interface TaskRecord {
 	consensus?: ConsensusData;
 	testEvidence?: TestEvidence;
 	jobStatus?: TaskJobStatus;
+	parentTaskId?: string;
+	durationMs?: number;
 	attachments?: Array<{ name: string; size: number; mimeType?: string }>;
+}
+
+export interface UsageAnalytics {
+	totalTasks: number;
+	completedTasks: number;
+	failedTasks: number;
+	cancelledTasks: number;
+	totalTokens: number;
+	netTokens: number;
+	avgDurationMs: number;
+	byProvider: Array<{
+		provider: string;
+		count: number;
+		totalTokens: number;
+		avgDurationMs: number;
+	}>;
+	byDay: Array<{
+		day: string;
+		count: number;
+		tokens: number;
+	}>;
+	storageEngine: 'sqlite' | 'json';
+}
+
+export interface GitBranchInfo {
+	current: string;
+	branches: string[];
+	ahead: number;
+	behind: number;
+	hasRemote: boolean;
 }
 
 export interface AIModelConfig {

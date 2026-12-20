@@ -26,11 +26,11 @@ export const DELETE: RequestHandler = async ({ params }) => {
 		if (!taskId) {
 			return json({ error: 'taskId is required' }, { status: 400 });
 		}
-		const cancelled = await cancelQueuedTask(taskId);
-		if (!cancelled) {
-			return json({ success: false, error: 'ไม่สามารถยกเลิกได้ (งานอาจเริ่มรันไปแล้วหรือไม่อยู่ในคิวรอ)' }, { status: 409 });
+		const res = await cancelQueuedTask(taskId);
+		if (!res.cancelled) {
+			return json({ success: false, error: 'ไม่สามารถยกเลิกได้ (งานอาจเสร็จไปแล้วหรือไม่อยู่ในระบบ)' }, { status: 409 });
 		}
-		return json({ success: true });
+		return json({ success: true, state: res.state });
 	} catch (err: any) {
 		return json({ error: err.message }, { status: 500 });
 	}

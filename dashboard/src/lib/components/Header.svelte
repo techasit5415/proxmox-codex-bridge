@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { ExternalLink, Settings, HardDrive, Layers, Cpu, Radio } from 'lucide-svelte';
+	import { ExternalLink, Settings, HardDrive, Layers, Cpu, BarChart3 } from 'lucide-svelte';
 	import type { SystemStatus, TokenStats } from '../types';
 	import { fmtTokens } from '../types';
 
@@ -9,9 +9,10 @@
 		tokenStats: TokenStats | null;
 		onOpenSettings?: () => void;
 		onOpenQueue?: () => void;
+		onOpenAnalytics?: () => void;
 	}
 
-	let { activeWs, status, tokenStats, onOpenSettings, onOpenQueue }: Props = $props();
+	let { activeWs, status, tokenStats, onOpenSettings, onOpenQueue, onOpenAnalytics }: Props = $props();
 
 	let isRedisOnline = $derived(status?.redisStatus === 'online');
 	let queueWait = $derived(status?.queueLength ?? 0);
@@ -56,10 +57,17 @@
 		<button 
 			type="button"
 			onclick={onOpenQueue}
-			class="flex items-center gap-1.5 px-2.5 py-1 rounded-md border transition-colors cursor-pointer {isRedisOnline ? (isBusy ? 'bg-zinc-900 hover:bg-zinc-800 border-amber-500/50 text-amber-200' : 'bg-zinc-900 hover:bg-zinc-800 border-zinc-800 text-zinc-300') : 'bg-rose-950/20 border-rose-900/40 text-rose-300'}"
+			class="tactile-btn flex items-center gap-1.5 px-2.5 py-1 rounded-md border transition-colors cursor-pointer {isRedisOnline ? (isBusy ? 'bg-zinc-900 hover:bg-zinc-800 border-amber-500/50 text-amber-200' : 'bg-zinc-900 hover:bg-zinc-800 border-zinc-800 text-zinc-300') : 'bg-rose-950/20 border-rose-900/40 text-rose-300'}"
 			title={isRedisOnline ? `Job queue: ${queueWait} waiting, ${queueRun} processing` : 'Redis Queue Offline'}
 		>
-			<Layers class="size-3 text-zinc-400" strokeWidth={1.5} />
+			{#if queueRun > 0}
+				<span class="relative flex size-2">
+					<span class="animate-radar absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
+					<span class="relative inline-flex rounded-full size-2 bg-emerald-400"></span>
+				</span>
+			{:else}
+				<Layers class="size-3 text-zinc-400" strokeWidth={1.5} />
+			{/if}
 			<span>Queue:</span>
 			{#if isRedisOnline}
 				<strong class="tabular-nums {queueWait > 0 ? 'text-amber-300' : 'text-zinc-200'}">{queueWait} wait</strong>
@@ -102,10 +110,22 @@
 			</div>
 		{/if}
 
+		{#if onOpenAnalytics}
+			<button 
+				type="button"
+				onclick={onOpenAnalytics}
+				class="tactile-btn flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 hover:border-zinc-700 text-zinc-300 cursor-pointer font-sans"
+				title="สถิติการใช้งาน, Latency & Discord Alerts"
+			>
+				<BarChart3 class="size-3 text-emerald-400" strokeWidth={1.75} />
+				<span class="font-medium hidden sm:inline">Stats</span>
+			</button>
+		{/if}
+
 		{#if onOpenSettings}
 			<button 
 				onclick={onOpenSettings}
-				class="flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-300 transition-colors cursor-pointer font-sans"
+				class="tactile-btn flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 hover:border-zinc-700 text-zinc-300 cursor-pointer font-sans"
 				title="ตั้งค่า AI Models"
 			>
 				<Settings class="size-3 text-zinc-400" strokeWidth={1.5} />

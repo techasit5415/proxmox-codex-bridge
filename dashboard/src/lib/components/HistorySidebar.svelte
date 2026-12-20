@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { History, RotateCcw, Search, Plus, RefreshCw, Clock, Layers, Folder, Terminal, X, Paperclip } from 'lucide-svelte';
+	import { History, RotateCcw, Search, Plus, RefreshCw, Clock, Layers, Folder, Terminal, X, Paperclip, CornerDownRight, Trash2 } from 'lucide-svelte';
 	import type { TaskRecord, TaskJobData } from '../types';
 	import { fmtTokens, getNetTokens } from '../types';
 
@@ -15,6 +15,8 @@
 		onNewTask?: () => void;
 		onOpenQueue?: () => void;
 		onWatchJob?: (job: TaskJobData) => void;
+		onServerSearch?: (query: string) => void;
+		onDeleteTask?: (taskId: string) => void;
 	}
 
 	let { 
@@ -28,11 +30,34 @@
 		onClearWorkspaceFilter,
 		onNewTask,
 		onOpenQueue,
-		onWatchJob
+		onWatchJob,
+		onServerSearch,
+		onDeleteTask
 	}: Props = $props();
 
 	let historyFilter = $state<'all' | 'codex' | 'deepseek' | 'both' | 'consensus'>('all');
 	let searchQuery = $state<string>('');
+	let searchDebounce: ReturnType<typeof setTimeout> | null = null;
+
+	$effect(() => {
+		const q = searchQuery;
+		if (!onServerSearch) return;
+		if (searchDebounce) clearTimeout(searchDebounce);
+		searchDebounce = setTimeout(() => {
+			onServerSearch(q.trim());
+		}, 260);
+		return () => {
+			if (searchDebounce) clearTimeout(searchDebounce);
+		};
+	});
+
+	function formatDuration(ms?: number): string {
+		if (!ms || ms <= 0) return '';
+		if (ms < 1000) return `${ms}ms`;
+		const sec = Math.round(ms / 1000);
+		if (sec < 60) return `${sec}s`;
+		return `${Math.floor(sec / 60)}m${sec % 60}s`;
+	}
 
 	// Step 1: Filter by Workspace if a specific project/temp folder is selected
 	let workspaceFilteredHistory = $derived.by(() => {
@@ -279,39 +304,72 @@
 			</button>
 		{/each}
 
-		{#each filteredHistory as item}
+		{#each filteredHistory as item (item.id)}
 			{@const badge = getBadgeInfo(item)}
-			<button
+			<div
+				class="group relative w-full text-left p-2.5 rounded-lg text-xs transition-all duration-150 border flex flex-col gap-1 cursor-pointer {selectedTaskId === item.id ? 'bg-zinc-800/90 border-zinc-600 text-zinc-100 shadow-xs' : 'bg-zinc-950/40 border-zinc-850 text-zinc-400 hover:bg-zinc-850/50 hover:border-zinc-700 hover:text-zinc-200'}"
+				role="button"
+				tabindex="0"
 				onclick={() => onSelectTask(item)}
-				class="w-full text-left p-2.5 rounded-lg text-xs transition-colors border flex flex-col gap-1 cursor-pointer {selectedTaskId === item.id ? 'bg-zinc-800/90 border-zinc-600 text-zinc-100 shadow-xs' : 'bg-zinc-950/40 border-zinc-850 text-zinc-400 hover:bg-zinc-850/50 hover:text-zinc-200'}"
+				onkeydown={(e) => {
+					if (e.key === 'Enter' || e.key === ' ') {
+						e.preventDefault();
+						onSelectTask(item);
+					}
+				}}
 			>
 				<div class="flex items-center justify-between font-mono text-[10px]">
-					<div class="flex items-center gap-1">
+					<div class="flex items-center gap-1 flex-wrap">
 						<span class="px-1.5 py-0.2 rounded font-medium {badge.class}">
 							{badge.label}
 						</span>
+						{#if item.parentTaskId}
+							<span class="px-1 py-0.2 rounded bg-sky-950/60 text-sky-300 border border-sky-500/30 flex items-center gap-0.5" title="Follow-up thread">
+								<CornerDownRight class="size-2.5" />
+							</span>
+						{/if}
 						{#if item.attachments && item.attachments.length > 0}
 							<span
 								class="px-1.5 py-0.2 rounded bg-indigo-950/60 text-indigo-300 border border-indigo-500/40 flex items-center gap-1"
 								title={item.attachments.map(a => a.name).join(', ')}
 							>
 								<Paperclip class="size-2.5" strokeWidth={1.5} />
-								<span>{item.attachments.length} ไฟล์</span>
+								<span>{item.attachments.length}</span>
 							</span>
 						{/if}
 					</div>
-					<span class="text-zinc-500">{formatTime(item.timestamp)}</span>
+					<div class="flex items-center gap-1.5">
+						<span class="text-zinc-500">{formatTime(item.timestamp)}</span>
+						{#if onDeleteTask}
+							<button
+								type="button"
+								onclick={(e) => {
+									e.stopPropagation();
+									onDeleteTask(item.id);
+								}}
+								class="opacity-0 group-hover:opacity-100 p-0.5 rounded text-zinc-500 hover:text-rose-400 hover:bg-rose-950/40 transition-all cursor-pointer"
+								title="ลบออกจากประวัติ"
+							>
+								<Trash2 class="size-2.5" />
+							</button>
+						{/if}
+					</div>
 				</div>
 				<div class="text-[11px] line-clamp-2 text-zinc-200 font-sans leading-snug">
 					{item.prompt || '(No prompt)'}
 				</div>
 				<div class="flex items-center justify-between font-mono text-[10px] text-zinc-500 pt-0.5">
-					<span class="truncate max-w-[125px]" title={item.workspace}>{formatWorkspaceLabel(item.workspace)}</span>
-					<span class="text-zinc-400" title="Net: {fmtTokens(getNetTokens(item.tokens))} | Total: {fmtTokens(item.tokens?.total_tokens)}">
-						{fmtTokens(getNetTokens(item.tokens))} net
-					</span>
+					<span class="truncate max-w-[115px]" title={item.workspace}>{formatWorkspaceLabel(item.workspace)}</span>
+					<div class="flex items-center gap-1.5">
+						{#if item.durationMs}
+							<span class="text-zinc-500">{formatDuration(item.durationMs)}</span>
+						{/if}
+						<span class="text-zinc-400" title="Net: {fmtTokens(getNetTokens(item.tokens))} | Total: {fmtTokens(item.tokens?.total_tokens)}">
+							{fmtTokens(getNetTokens(item.tokens))} net
+						</span>
+					</div>
 				</div>
-			</button>
+			</div>
 		{:else}
 			{#if filteredActiveJobs.length === 0}
 				<div class="text-[11px] text-zinc-500 py-6 text-center flex flex-col items-center gap-1.5">

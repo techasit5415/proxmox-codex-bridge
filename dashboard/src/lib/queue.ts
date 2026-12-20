@@ -3,6 +3,8 @@ import fs from 'fs';
 import path from 'path';
 import type { TaskJobData, TaskJobStatus, TaskRecord, TaskAttachmentInput, TaskAttachmentMeta } from './types';
 import { executeTaskPipeline } from './taskRunner';
+import { abortRunningTask } from './runner/abortRegistry';
+import { getTaskById } from './history';
 
 const REDIS_HOST = process.env.REDIS_HOST || '127.0.0.1';
 const REDIS_PORT = Number(process.env.REDIS_PORT) || 6379;
@@ -241,6 +243,7 @@ export async function enqueueTask(data: {
 	prompt: string;
 	provider: string;
 	branch?: string;
+	parentTaskId?: string;
 	attachments?: TaskAttachmentInput[];
 }): Promise<TaskJobData> {
 	const id = `task_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
@@ -251,6 +254,7 @@ export async function enqueueTask(data: {
 		prompt: data.prompt,
 		provider: data.provider,
 		branch: data.branch,
+		parentTaskId: data.parentTaskId,
 		attachments: stagedAttachments.length > 0 ? stagedAttachments : undefined,
 		status: 'queued',
 		createdAt: Date.now()
@@ -286,27 +290,23 @@ export async function getTask(taskId: string): Promise<TaskJobData | null> {
 		}
 	} catch (e) {}
 
-	// Fallback to tasks_history.json
+	// Fallback to SQLite / JSON History Store
 	try {
-		const historyFile = fs.existsSync('/opt/agent-bridge')
-			? '/opt/agent-bridge/tasks_history.json'
-			: path.resolve('tasks_history.json');
-		if (fs.existsSync(historyFile)) {
-			const history: TaskRecord[] = JSON.parse(fs.readFileSync(historyFile, 'utf8'));
-			const found = history.find(h => h.id === taskId);
-			if (found) {
-				return {
-					id: found.id,
-					workspace: found.workspace,
-					prompt: found.prompt,
-					provider: found.provider,
-					branch: found.branch,
-					status: (found.jobStatus || 'completed') as TaskJobStatus,
-					result: found,
-					testEvidence: found.testEvidence,
-					createdAt: found.timestamp
-				};
-			}
+		const found = getTaskById(taskId);
+		if (found) {
+			return {
+				id: found.id,
+				workspace: found.workspace,
+				prompt: found.prompt,
+				provider: found.provider,
+				branch: found.branch,
+				parentTaskId: found.parentTaskId,
+				durationMs: found.durationMs,
+				status: (found.jobStatus || 'completed') as TaskJobStatus,
+				result: found,
+				testEvidence: found.testEvidence,
+				createdAt: found.timestamp
+			};
 		}
 	} catch (e) {}
 
@@ -377,9 +377,9 @@ export async function getActiveQueueJobs(): Promise<{
 }
 
 /**
- * Cancels a task that is currently waiting in tasks:queue.
+ * Cancels a task that is either waiting in tasks:queue OR actively running in the worker.
  */
-export async function cancelQueuedTask(taskId: string): Promise<boolean> {
+export async function cancelQueuedTask(taskId: string): Promise<{ cancelled: boolean; state?: 'queued' | 'running' }> {
 	try {
 		const redis = getRedisClient();
 		const removed = await redis.lrem('tasks:queue', 0, taskId);
@@ -395,11 +395,19 @@ export async function cancelQueuedTask(taskId: string): Promise<boolean> {
 				});
 			}
 			await publishTaskEvent(taskId, { type: 'error', status: 'cancelled', error: 'Task cancelled from queue by user' });
-			return true;
+			return { cancelled: true, state: 'queued' };
 		}
-		return false;
+
+		// Try aborting an actively running task in-process
+		const aborted = abortRunningTask(taskId, 'Cancelled by user');
+		if (aborted) {
+			await publishTaskEvent(taskId, { type: 'stage', stage: 'Cancelling running task...' });
+			return { cancelled: true, state: 'running' };
+		}
+
+		return { cancelled: false };
 	} catch {
-		return false;
+		return { cancelled: false };
 	}
 }
 
@@ -500,6 +508,7 @@ export function startTaskWorker() {
 
 					job.status = 'completed';
 					job.completedAt = Date.now();
+					job.durationMs = result.durationMs ?? (job.startedAt ? job.completedAt - job.startedAt : undefined);
 					job.result = result;
 					job.testEvidence = result.testEvidence;
 
@@ -516,19 +525,22 @@ export function startTaskWorker() {
 					});
 					console.log(`[Redis Job Queue] Task ${taskId} successfully completed.`);
 				} catch (taskErr: any) {
-					console.error(`[Redis Job Queue] Task ${taskId} failed:`, taskErr.message);
-					job.status = 'failed';
+					const isCancelled = /cancelled by user/i.test(taskErr?.message || '');
+					const finalStatus: TaskJobStatus = isCancelled ? 'cancelled' : 'failed';
+					console.error(`[Redis Job Queue] Task ${taskId} ${finalStatus}:`, taskErr.message);
+					job.status = finalStatus;
 					job.error = taskErr.message;
 					job.completedAt = Date.now();
+					job.durationMs = job.startedAt ? job.completedAt - job.startedAt : undefined;
 
 					await redis.hset(`task:${taskId}`, {
-						status: 'failed',
+						status: finalStatus,
 						data: JSON.stringify(job)
 					});
 
 					await publishTaskEvent(taskId, {
 						type: 'error',
-						status: 'failed',
+						status: finalStatus,
 						error: taskErr.message
 					});
 				} finally {

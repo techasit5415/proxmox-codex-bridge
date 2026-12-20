@@ -1,5 +1,7 @@
 <script lang="ts">
-	import { Layers, RefreshCw, X, Eye, Trash2, Clock, CheckCircle2 } from 'lucide-svelte';
+	import { fade, scale } from 'svelte/transition';
+	import { cubicOut } from 'svelte/easing';
+	import { Layers, RefreshCw, X, Eye, Trash2, Clock, CheckCircle2, Square } from 'lucide-svelte';
 	import type { TaskJobData } from '../types';
 
 	interface Props {
@@ -56,8 +58,14 @@
 </script>
 
 {#if isOpen}
-	<div class="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-xs p-4">
-		<div class="w-full max-w-2xl rounded-2xl border border-zinc-800 bg-zinc-950 shadow-2xl overflow-hidden flex flex-col max-h-[85vh]">
+	<div
+		transition:fade={{ duration: 150 }}
+		class="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-xs p-4"
+	>
+		<div
+			transition:scale={{ start: 0.96, duration: 200, easing: cubicOut }}
+			class="w-full max-w-2xl rounded-2xl border border-zinc-800 bg-zinc-950 shadow-2xl overflow-hidden flex flex-col max-h-[85vh]"
+		>
 			<!-- Modal Header -->
 			<div class="px-5 py-3.5 border-b border-zinc-800 bg-zinc-900/60 flex items-center justify-between">
 				<div class="flex items-center gap-2.5">
@@ -157,15 +165,27 @@
 											<RefreshCw class="size-3 animate-spin text-zinc-400 shrink-0" strokeWidth={1.5} />
 											<span class="truncate">{job.stage || 'Executing task...'}</span>
 										</div>
-										{#if onWatchJob}
-											<button
-												onclick={() => { onWatchJob(job); onClose(); }}
-												class="px-2 py-0.5 rounded bg-zinc-800 hover:bg-zinc-700 text-zinc-200 border border-zinc-700 text-[11px] font-sans font-medium flex items-center gap-1 cursor-pointer shrink-0 transition-colors"
-											>
-												<Eye class="size-3" strokeWidth={1.5} />
-												<span>Watch stream</span>
-											</button>
-										{/if}
+										<div class="flex items-center gap-1.5 shrink-0">
+											{#if onWatchJob}
+												<button
+													onclick={() => { onWatchJob(job); onClose(); }}
+													class="tactile-btn px-2 py-0.5 rounded bg-zinc-800 hover:bg-zinc-700 text-zinc-200 border border-zinc-700 text-[11px] font-sans font-medium flex items-center gap-1 cursor-pointer"
+												>
+													<Eye class="size-3" strokeWidth={1.5} />
+													<span>Watch</span>
+												</button>
+											{/if}
+											{#if onCancelJob}
+												<button
+													onclick={() => onCancelJob(job.id)}
+													class="tactile-btn px-2 py-0.5 rounded bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/40 text-[11px] font-sans font-medium flex items-center gap-1 cursor-pointer"
+													title="หยุดงานที่กำลังรันอยู่ทันที"
+												>
+													<Square class="size-2.5 fill-current" />
+													<span>Stop</span>
+												</button>
+											{/if}
+										</div>
 									</div>
 
 									<!-- Prompt Text -->

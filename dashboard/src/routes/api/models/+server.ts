@@ -1,14 +1,14 @@
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 import type { AIModelConfig } from '../../../lib/types';
-import { getModels, saveModels } from '../../../lib/models';
+import { getModels, saveModels, resolveModelApiKey, maskApiKeyForClient } from '../../../lib/models';
 
 export const GET: RequestHandler = async () => {
 	const models = getModels();
-	// Mask API keys for security in client view
-	const safeModels = models.map(m => ({
+	// Mask API keys for security in client view (env:VAR references are safe to display)
+	const safeModels = models.map((m) => ({
 		...m,
-		apiKey: m.apiKey ? (m.apiKey.length > 8 ? `${m.apiKey.slice(0, 3)}...${m.apiKey.slice(-4)}` : '••••••••') : ''
+		apiKey: maskApiKeyForClient(m.apiKey)
 	}));
 	return json({ models: safeModels });
 };
@@ -21,9 +21,10 @@ export const POST: RequestHandler = async ({ request }) => {
 		if (action === 'test') {
 			// Test model connection
 			if (model.type === 'anthropic') {
-				const apiKey = model.apiKey?.includes('...') 
-					? getModels().find(m => m.id === model.id)?.apiKey 
+				const rawKey = model.apiKey?.includes('...')
+					? getModels().find((m) => m.id === model.id)?.apiKey
 					: model.apiKey;
+				const apiKey = resolveModelApiKey(rawKey);
 				
 				if (!apiKey) return json({ success: false, error: 'API Key is required' });
 
@@ -50,9 +51,10 @@ export const POST: RequestHandler = async ({ request }) => {
 			} 
 			
 			if (model.type === 'openai-compatible') {
-				const apiKey = model.apiKey?.includes('...') 
-					? getModels().find(m => m.id === model.id)?.apiKey 
+				const rawKey = model.apiKey?.includes('...')
+					? getModels().find((m) => m.id === model.id)?.apiKey
 					: model.apiKey;
+				const apiKey = resolveModelApiKey(rawKey);
 				const endpoint = model.endpoint || 'https://api.openai.com/v1/chat/completions';
 
 				const res = await fetch(endpoint, {
@@ -78,8 +80,12 @@ export const POST: RequestHandler = async ({ request }) => {
 
 			if (model.type === 'ollama') {
 				const endpoint = model.endpoint || 'http://localhost:11434/api/chat';
+				const rawKey = model.apiKey?.includes('...')
+					? getModels().find((m) => m.id === model.id)?.apiKey
+					: model.apiKey;
+				const apiKey = resolveModelApiKey(rawKey);
 				const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-				if (model.apiKey) headers['Authorization'] = `Bearer ${model.apiKey}`;
+				if (apiKey) headers['Authorization'] = `Bearer ${apiKey}`;
 
 				const res = await fetch(endpoint, {
 					method: 'POST',

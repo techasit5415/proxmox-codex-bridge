@@ -1,0 +1,183 @@
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import path from 'path';
+import { resolveSafeWorkspace, getSanitizedEnv, slugifyPrompt } from '../runner/workspace';
+import { isSafePublicUrl, sanitizeForApi } from '../runner/web';
+import { validateBranchName, extractGitHubRepoUrl } from '../runner/git';
+import { resolveModelApiKey, maskApiKeyForClient } from '../models';
+import {
+	registerTaskAbort,
+	abortRunningTask,
+	unregisterTaskAbort,
+	isTaskAbortRegistered
+} from '../runner/abortRegistry';
+import {
+	saveTaskToHistory,
+	getTaskById,
+	searchHistory,
+	getThreadChain,
+	getUsageAnalytics,
+	deleteTaskById,
+	resetHistoryDbForTests
+} from '../history';
+
+describe('Workspace Security & Environment Hygiene', () => {
+	it('resolves valid workspace names safely inside baseDir', () => {
+		const base = path.resolve('test-workspaces');
+		const resolved = resolveSafeWorkspace('my-repo', base);
+		expect(resolved).toBe(path.resolve(base, 'my-repo'));
+	});
+
+	it('rejects directory traversal and separator attacks', () => {
+		const base = path.resolve('test-workspaces');
+		expect(() => resolveSafeWorkspace('../etc', base)).toThrow(/Forbidden|Invalid/);
+		expect(() => resolveSafeWorkspace('foo/bar', base)).toThrow(/Invalid/);
+		expect(() => resolveSafeWorkspace('foo\\bar', base)).toThrow(/Invalid/);
+		expect(() => resolveSafeWorkspace('.', base)).toThrow(/Invalid/);
+		expect(() => resolveSafeWorkspace('..', base)).toThrow(/Invalid/);
+		expect(() => resolveSafeWorkspace('', base)).toThrow(/required|Invalid/);
+	});
+
+	it('strips host secrets from getSanitizedEnv()', () => {
+		process.env.BRIDGE_API_KEY = 'super-secret-bridge-key';
+		process.env.DISCORD_WEBHOOK_URL = 'https://discord.com/api/webhooks/123/secret';
+		process.env.KMITL_TOKEN = 'secret-kmitl-token';
+
+		const env = getSanitizedEnv();
+		expect(env.BRIDGE_API_KEY).toBeUndefined();
+		expect(env.DISCORD_WEBHOOK_URL).toBeUndefined();
+		expect(env.KMITL_TOKEN).toBeUndefined();
+		expect(env.LANG).toBe('C.UTF-8');
+	});
+
+	it('slugifies Thai and English prompts cleanly', () => {
+		const slug = slugifyPrompt('ช่วยแก้บั๊ก Login Page!');
+		expect(slug).toMatch(/^temp-.+-[a-z0-9]{4}$/);
+	});
+});
+
+describe('SSRF Guard & Git Safety', () => {
+	it('allows public http/https URLs and blocks private/internal hosts', () => {
+		expect(isSafePublicUrl('https://github.com/sveltejs/kit')).toBe(true);
+		expect(isSafePublicUrl('http://localhost:3000/api')).toBe(false);
+		expect(isSafePublicUrl('http://127.0.0.1:6379')).toBe(false);
+		expect(isSafePublicUrl('http://192.168.5.159:3000')).toBe(false);
+		expect(isSafePublicUrl('http://10.0.0.5/admin')).toBe(false);
+		expect(isSafePublicUrl('http://169.254.169.254/latest/meta-data')).toBe(false);
+		expect(isSafePublicUrl('file:///etc/passwd')).toBe(false);
+	});
+
+	it('validates safe git branch names and blocks injection', () => {
+		expect(validateBranchName('feat/sqlite-fts5')).toBe('feat/sqlite-fts5');
+		expect(validateBranchName('agent/codex-12345')).toBe('agent/codex-12345');
+		expect(() => validateBranchName('-flag')).toThrow(/Unsafe/);
+		expect(() => validateBranchName('main; rm -rf /')).toThrow(/Unsafe/);
+		expect(() => validateBranchName('a..b')).toThrow(/Unsafe/);
+	});
+
+	it('extracts GitHub repo URLs from prompt text', () => {
+		const res = extractGitHubRepoUrl('Please audit https://github.com/owner/my-repo.git thanks');
+		expect(res).toEqual({
+			cloneUrl: 'https://github.com/owner/my-repo.git',
+			repoFullName: 'owner/my-repo'
+		});
+	});
+
+	it('sanitizes ANSI codes and truncates long strings', () => {
+		const cleaned = sanitizeForApi('\x1b[31mError\x1b[0m ' + 'a'.repeat(50), 20);
+		expect(cleaned).not.toContain('\x1b');
+		expect(cleaned).toContain('truncated');
+	});
+});
+
+describe('Model Secret Hygiene & Abort Registry', () => {
+	it('resolves env:VAR_NAME references without storing plaintext', () => {
+		process.env.TEST_BRIDGE_SECRET = 'resolved-secret-value';
+		expect(resolveModelApiKey('env:TEST_BRIDGE_SECRET')).toBe('resolved-secret-value');
+		expect(maskApiKeyForClient('env:TEST_BRIDGE_SECRET')).toBe('env:TEST_BRIDGE_SECRET');
+		expect(maskApiKeyForClient('sk-1234567890abcdef')).toBe('sk-...cdef');
+		delete process.env.TEST_BRIDGE_SECRET;
+	});
+
+	it('registers, aborts, and unregisters active task controllers', () => {
+		const ctrl = registerTaskAbort('task_abort_test');
+		expect(isTaskAbortRegistered('task_abort_test')).toBe(true);
+		expect(ctrl.signal.aborted).toBe(false);
+
+		expect(abortRunningTask('task_abort_test', 'User clicked stop')).toBe(true);
+		expect(ctrl.signal.aborted).toBe(true);
+
+		unregisterTaskAbort('task_abort_test');
+		expect(isTaskAbortRegistered('task_abort_test')).toBe(false);
+		expect(abortRunningTask('task_abort_test')).toBe(false);
+	});
+});
+
+describe('SQLite FTS5 History Store, Follow-up Threads & Analytics', () => {
+	const prevDbPath = process.env.BRIDGE_DB_PATH;
+
+	beforeEach(() => {
+		process.env.BRIDGE_DB_PATH = ':memory:';
+		resetHistoryDbForTests();
+	});
+
+	afterEach(() => {
+		resetHistoryDbForTests();
+		if (prevDbPath === undefined) delete process.env.BRIDGE_DB_PATH;
+		else process.env.BRIDGE_DB_PATH = prevDbPath;
+	});
+
+	it('stores, searches via FTS5, links follow-up threads, computes analytics, and deletes tasks', () => {
+		const t1 = saveTaskToHistory({
+			id: 'task_root_1',
+			workspace: 'my-app',
+			provider: 'Codex (gpt-6.1-sol)',
+			prompt: 'Implement Redis caching layer for user profiles',
+			branch: 'agent/codex-1',
+			status: 'Clean',
+			mode: 'single',
+			durationMs: 4200,
+			logs: 'Added ioredis client wrapper',
+			tokens: { total_tokens: 1500, input_tokens: 1000, cached_input_tokens: 300, output_tokens: 500, net_tokens: 1200 }
+		});
+
+		const t2 = saveTaskToHistory({
+			id: 'task_child_2',
+			workspace: 'my-app',
+			provider: 'DeepSeek R1 (14b GPU)',
+			prompt: 'Add TTL expiration and unit tests for cache',
+			branch: 'agent/deepseek-2',
+			status: 'Clean',
+			mode: 'single',
+			parentTaskId: t1.id,
+			durationMs: 6800,
+			logs: 'Configured 300s TTL',
+			tokens: { total_tokens: 2000, input_tokens: 1200, cached_input_tokens: 0, output_tokens: 800, net_tokens: 2000 }
+		});
+
+		expect(getTaskById(t1.id)?.prompt).toContain('Redis caching');
+
+		// FTS5 search
+		const searchRes = searchHistory({ query: 'Redis', workspace: 'my-app' });
+		expect(searchRes.engine).toBe('sqlite');
+		expect(searchRes.total).toBe(1);
+		expect(searchRes.items[0].id).toBe(t1.id);
+
+		// Multi-turn follow-up thread chain
+		const chain = getThreadChain(t2.id);
+		expect(chain.map((c) => c.id)).toEqual([t1.id, t2.id]);
+
+		// Analytics aggregation
+		const stats = getUsageAnalytics(14);
+		expect(stats.storageEngine).toBe('sqlite');
+		expect(stats.totalTasks).toBe(2);
+		expect(stats.completedTasks).toBe(2);
+		expect(stats.totalTokens).toBe(3500);
+		expect(stats.netTokens).toBe(3200);
+		expect(stats.avgDurationMs).toBe(5500);
+		expect(stats.byProvider.length).toBe(2);
+
+		// Deletion
+		expect(deleteTaskById(t2.id)).toBe(true);
+		expect(getTaskById(t2.id)).toBeNull();
+	});
+});

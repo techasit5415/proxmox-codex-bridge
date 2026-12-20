@@ -1,10 +1,11 @@
 <script lang="ts">
-	import { Brain, Search, Copy, Check, FileCode, Download, ShieldCheck, ShieldAlert, Sparkles, Globe, Layers, Code, Clock, ArrowRight } from 'lucide-svelte';
+	import { Brain, Search, Copy, Check, FileCode, Download, ShieldCheck, ShieldAlert, Sparkles, Globe, Layers, Code, Clock, ArrowRight, CornerDownRight, RotateCcw } from 'lucide-svelte';
 	import type { TaskResult, WorkspaceDetails, ConsensusData, TestEvidence, TaskRecord, ProviderMode, TaskBadgeType, ResultsActiveTab } from '../types';
 	import { fmtTokens, getNetTokens } from '../types';
 	import DualCompareView from './DualCompareView.svelte';
 	import SingleResultView from './SingleResultView.svelte';
 	import ConsensusView from './ConsensusView.svelte';
+	import GitActionsBar from './GitActionsBar.svelte';
 
 	interface Props {
 		singleResult: TaskResult | null;
@@ -12,12 +13,17 @@
 		dualDeepSeek: TaskResult | null;
 		consensusResult?: ConsensusData | null;
 		wsDetails: WorkspaceDetails | null;
+		activeWs?: string;
 		terminalLogs: string;
 		taskBadge: string;
 		taskBadgeType: TaskBadgeType;
 		recentHistory?: TaskRecord[];
+		canFollowUp?: boolean;
 		onApplyStarter?: (starterPrompt: string, starterProvider: ProviderMode) => void;
 		onSelectHistoryTask?: (item: TaskRecord) => void;
+		onFollowUp?: () => void;
+		onRetry?: () => void;
+		onGitUpdated?: () => void;
 	}
 
 	let {
@@ -26,12 +32,17 @@
 		dualDeepSeek,
 		consensusResult = null,
 		wsDetails,
+		activeWs = 'all',
 		terminalLogs,
 		taskBadge,
 		taskBadgeType,
 		recentHistory = [],
+		canFollowUp = false,
 		onApplyStarter,
-		onSelectHistoryTask
+		onSelectHistoryTask,
+		onFollowUp,
+		onRetry,
+		onGitUpdated
 	}: Props = $props();
 
 	let activeTab = $state<ResultsActiveTab>('thoughts');
@@ -244,7 +255,31 @@
 			</button>
 		</div>
 
-		<div class="flex items-center gap-2">
+		<div class="flex items-center gap-1.5">
+			{#if hasActiveOutput && canFollowUp && onFollowUp}
+				<button
+					type="button"
+					onclick={onFollowUp}
+					class="tactile-btn text-[11px] px-2 py-0.5 rounded bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/30 text-sky-300 flex items-center gap-1 font-sans font-medium cursor-pointer"
+					title="ถามต่อจากบริบทของงานนี้ (Multi-turn Follow-up)"
+				>
+					<CornerDownRight class="w-3 h-3" />
+					<span class="hidden sm:inline">Follow-up</span>
+				</button>
+			{/if}
+
+			{#if hasActiveOutput && onRetry}
+				<button
+					type="button"
+					onclick={onRetry}
+					class="tactile-btn text-[11px] px-2 py-0.5 rounded bg-zinc-800 hover:bg-zinc-700 border border-zinc-700/80 text-zinc-200 flex items-center gap-1 font-sans cursor-pointer"
+					title="รันงานนี้ใหม่อีกครั้ง"
+				>
+					<RotateCcw class="w-3 h-3 text-amber-400" />
+					<span class="hidden sm:inline">Retry</span>
+				</button>
+			{/if}
+
 			{#if hasActiveOutput}
 				<!-- Export Report Button -->
 				<div class="relative">
@@ -511,7 +546,8 @@
 		<!-- FILES & COMMITS TAB -->
 		{:else if activeTab === 'files'}
 			{#if wsDetails}
-				<div class="flex flex-col gap-3.5 text-zinc-300 font-sans">
+				<div class="flex flex-col gap-3.5 text-zinc-300 font-sans animate-float-in">
+					<GitActionsBar workspace={wsDetails.name} onUpdated={onGitUpdated} />
 					<div>
 						<div class="text-zinc-500 text-[10px] uppercase tracking-wider mb-1 font-semibold font-mono">Commits ล่าสุดใน {wsDetails.name}</div>
 						<div class="space-y-1 p-2.5 bg-zinc-900/40 rounded border border-zinc-800/80 font-mono text-xs">
