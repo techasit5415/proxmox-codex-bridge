@@ -38,8 +38,18 @@
 	async function sendTestDiscord() {
 		testingDiscord = true;
 		try {
-			const res = await fetch('/api/notifications/test', { method: 'POST' });
-			const d = await res.json();
+			const res = await fetch('/api/notifications/test', {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				body: '{}'
+			});
+			const rawText = await res.text();
+			let d: any = {};
+			try {
+				d = rawText ? JSON.parse(rawText) : {};
+			} catch {
+				d = { error: rawText || `HTTP ${res.status}` };
+			}
 			if (res.ok && d.success) {
 				toast.success('Discord Ping Sent', 'เช็กห้อง Discord ได้เลยครับ');
 			} else {
