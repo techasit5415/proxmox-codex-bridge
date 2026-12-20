@@ -701,6 +701,15 @@ pm2 save
   - **Gemini & Daily Budget:** คำนวณ `% เหลือ` จากยอดใช้งาน 24 ชม. เทียบกับ Daily Budget ที่ปรับตั้งเองได้ + แสดง **Context Window % ที่เหลือ** (`Ctx เหลือ XX%`) บนทุกคำตอบของ OpenAI / Claude / Gemini
 - **Unified SQLite Store (`tasks_history.sqlite`) + AES-256-GCM Secret Encryption:** ยุบรวมประวัติแชท (`tasks`), รายชื่อโมเดล (`ai_models`), งานตั้งเวลา (`scheduled_jobs`), และโควต้า (`quota_budgets`/`quota_headers`) ลงใน SQLite ไฟล์เดียว พร้อมเข้ารหัส API Key ที่เพิ่มผ่านหน้าเว็บด้วย **AES-256-GCM (`enc:v1:...`)** และ auto-migrate จากไฟล์ JSON เดิมอัตโนมัติ
 
+### 9. สลับ Server IP/URL ด่วนใน VS Code Extension (`v1.12.0`) & Antigravity CLI (`ask_models.py`)
+- **VS Code Extension:** คลิกปุ่ม **`🌐 <host:port>`** บนหัว Sidebar Chat หรือเรียก Command Palette → **`Proxmox Bridge: Switch Server IP / URL`** เพื่อสลับระหว่าง `OPNsense (192.168.1.254:3001)`, `LAN (192.168.5.159:3000)`, หรือพิมพ์ IP ใหม่ (บันทึกใน `proxmoxBridge.savedUrls` อัตโนมัติ)
+- **Antigravity Chat / CLI (`ask_models.py`):**
+  ```powershell
+  python "$HOME/.gemini/config/ask_models.py" --set-url http://192.168.1.254:3001   # สลับและบันทึกถาวร
+  python "$HOME/.gemini/config/ask_models.py" --list-urls                           # ดู IP ปัจจุบันและรายการที่บันทึก
+  ```
+  ดูรายละเอียดเพิ่มเติมใน [docs/IDE_INTEGRATION.md](docs/IDE_INTEGRATION.md)
+
 ---
 
 ## 18. 📝 บันทึกประวัติการพัฒนา (Changelog)

@@ -41,7 +41,9 @@ models:
 
 ## 2. Native VS Code Extension (`vscode-extension/`)
 
-A lightweight VS Code extension is included in `vscode-extension/`:
+A lightweight VS Code extension (`v1.12.0`) is included in `vscode-extension/`:
+- Sidebar Chat top bar → click **`🌐 <host:port>`** to switch between saved server IPs (e.g. OPNsense `http://192.168.1.254:3001` ↔ LAN `http://192.168.5.159:3000`) or enter a custom URL
+- Command Palette (`Ctrl+Shift+P`) → **Proxmox Bridge: Switch Server IP / URL** (`proxmoxBridge.switchServer`)
 - Right-click any selected code → **Proxmox Bridge: Send Selection to AI**
 - Command Palette (`Ctrl+Shift+P`) → **Proxmox Bridge: Ask AI in Workspace**
 - Status Bar indicator → click to check live Redis Queue & Server status
@@ -59,19 +61,35 @@ npm run compile
 npx --yes @vscode/vsce package --allow-missing-repository
 
 # 4. Install permanently into VS Code (replace `code` with `cursor` for Cursor IDE)
-code --install-extension ./proxmox-codex-bridge-1.0.0.vsix
+code --install-extension ./proxmox-codex-bridge-1.12.0.vsix
 ```
 
-> **Tip (GUI Install):** You can also open VS Code → `Ctrl+Shift+X` (Extensions) → click `...` (top-right) → **Install from VSIX...** → select `proxmox-codex-bridge-1.0.0.vsix`.
+> **Tip (GUI Install):** You can also open VS Code → `Ctrl+Shift+X` (Extensions) → click `...` (top-right) → **Install from VSIX...** → select `proxmox-codex-bridge-1.12.0.vsix`.
 
 Configure in VS Code Settings (`settings.json`):
 ```json
 {
-  "proxmoxBridge.baseUrl": "http://192.168.5.159:3000",
+  "proxmoxBridge.baseUrl": "http://192.168.1.254:3001",
+  "proxmoxBridge.savedUrls": [
+    { "label": "OPNsense Reverse Proxy", "url": "http://192.168.1.254:3001" },
+    { "label": "Proxmox LAN Direct", "url": "http://192.168.5.159:3000" }
+  ],
   "proxmoxBridge.apiKey": "YOUR_BRIDGE_API_KEY",
   "proxmoxBridge.defaultWorkspace": "auto-temp",
-  "proxmoxBridge.defaultProvider": "deepseek"
+  "proxmoxBridge.defaultProvider": "smart"
 }
+```
+
+### Switching Server IP in Antigravity Chat / CLI (`ask_models.py`)
+```powershell
+# Persist a new default Bridge IP/URL in ~/.gemini/config/bridge_config.json
+python "$HOME/.gemini/config/ask_models.py" --set-url http://192.168.1.254:3001
+
+# List active and saved Bridge URLs
+python "$HOME/.gemini/config/ask_models.py" --list-urls
+
+# Override URL for a single run only
+python "$HOME/.gemini/config/ask_models.py" --url http://192.168.5.159:3000 --codex "สรุปโปรเจกต์นี้"
 ```
 
 ---
