@@ -12,6 +12,7 @@ flowchart LR
     Browser["Web Dashboard (Svelte 5)"] <-->|"HTTP + SSE"| API["Proxmox Bridge API (:3000)"]
     Bot <-->|"Local HTTP :3000"| API
     Codex["OpenAI Codex CLI"] -->|"curl /api/pc-agent/exec & /screenshot"| API
+    LocalAI["Local AI (DeepSeek / KMITL GPU)"] -->|"[TOOL:PC_EXEC] ReAct Loop"| API
     API -->|"3-Tier Safety Check + Approval Gate"| Queue["Agent Long-Poll Queue"]
     WinPC["Windows PC (pc-agent/agent.mjs)"] -->|"Outbound HTTP Long-Poll (x-agent-token)"| Queue
     WinPC -->|"PowerShell / GDI Screen Capture"| Result["POST /api/pc-agent/result"]

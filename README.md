@@ -678,7 +678,7 @@ pm2 save
 ### 6. Windows Outbound Local PC Agent (`pc-agent/`), Screen Capture & Approval Gate
 - เชื่อมต่อคอมพิวเตอร์ Windows ของคุณเข้ากับ Proxmox Bridge แบบ **Outbound HTTP Long-Polling** (ไม่ต้องเปิดพอร์ตบน Windows ผ่าน NAT / OPNsense ได้ตรงๆ และ re-register อัตโนมัติเมื่อ Server restart)
 - **ความปลอดภัย 3 ระดับ:** Token Auth (`PC_AGENT_TOKEN`) + **Approval Gate** (เด้งปุ่ม Approve/Reject บน Dashboard สำหรับคำสั่งลบไฟล์/ปิดโปรเซส/แก้ Service) + **Destructive Command Blocklist** ทั้งฝั่ง Server และ Windows
-- **PC Screen Capture:** กดปุ่ม **Screenshot** ในหน้าต่าง PC หรือสั่ง Codex ภาษาไทย (*"ดูหน้าจอคอมฉันตอนนี้หน่อย"*) เพื่อให้ AI จับภาพหน้าจอ PNG ไปวิเคราะห์ได้ทันที
+- **PC Screen Capture & Local AI Support:** กดปุ่ม **Screenshot** ในหน้าต่าง PC หรือสั่ง Codex ภาษาไทย (*"ดูหน้าจอคอมฉันตอนนี้หน่อย"*) เพื่อให้ AI จับภาพหน้าจอ PNG ไปวิเคราะห์ได้ทันที และรองรับ `[TOOL:PC_EXEC]` ให้ **Local AI (`DeepSeek R1` / `KMITL GPU`)** สั่งรัน PowerShell บน Windows PC ได้เองผ่าน Approval Gate + Blocklist เดียวกัน
 - **Silent Auto-Start:** รัน `.\pc-agent\install-startup.ps1 -StartNow` เพื่อให้ Agent รันเงียบๆ ในพื้นหลังทุกครั้งที่เปิดเครื่อง Windows (ถอดออกด้วย `uninstall-startup.ps1`)
 - **วิธีตั้งค่า Env ถาวรและเปิดใช้งานบน Windows (PowerShell):**
   ```powershell

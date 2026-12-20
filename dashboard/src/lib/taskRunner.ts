@@ -15,7 +15,7 @@ import {
 	buildSelfRepairPrompt
 } from './localCodeEngine';
 import { registerTaskAbort, unregisterTaskAbort } from './runner/abortRegistry';
-import { listPcAgents } from './pcAgent';
+import { listPcAgents, executePcCommand } from './pcAgent';
 
 export {
 	validateBranchName,
@@ -1643,6 +1643,12 @@ export async function runDeepSeekTask(
 		} catch {}
 	}
 
+	const onlinePcsForLocal = listPcAgents().filter((a) => a.online);
+	const pcToolInstruction =
+		onlinePcsForLocal.length > 0
+			? `\n- To execute a PowerShell command directly on the user's connected personal Windows PC (${onlinePcsForLocal.map((a) => `${a.hostname}/${a.username}`).join(', ')}):\n  [TOOL:PC_EXEC] Get-PSDrive -PSProvider FileSystem\n  (When the user asks to check disk, files, GPU, processes, or run commands on their PC, ALWAYS call [TOOL:PC_EXEC] instead of saying you cannot access their PC. Medium-risk commands wait for user Approval; destructive commands are blocked.)`
+			: '';
+
 	const toolInstructions = `
 === AGENTIC TOOLS AVAILABLE (EXECUTED BY PROXMOX BRIDGE) ===
 You have live access to the workspace files (including uploaded files & per-page PDF extractions in \`attachments/\`), code search, test runner, and the internet via the Proxmox Bridge!
@@ -1658,7 +1664,7 @@ If the provided Attached Document Content, Workspace Snapshot, or Pre-Fetched We
 - To search the internet (DuckDuckGo):
   [TOOL:WEB_SEARCH] your search query
 - To fetch a specific web page URL:
-  [TOOL:FETCH_URL] https://example.com/page
+  [TOOL:FETCH_URL] https://example.com/page${pcToolInstruction}
 
 For questions about this repository, prefer the live editor excerpt for the current file, since it can contain unsaved changes. Inspect definitions and relevant callers or tests whenever the supplied excerpts are insufficient. Support repository-specific claims with file paths and verified line numbers. State which evidence is missing when the workspace cannot answer the question.
 For questions about exact output, mutations, execution order, or concurrency, trace the indices, changing state, or queue order before stating the result. Give the result and the decisive steps. Report test results only when tools returned them. Only use a tool on its own line when you need more information.`;
@@ -1735,7 +1741,7 @@ ${toolInstructions}${languageRule}`
 			finalReply = step.reply;
 
 			// Check if DeepSeek invoked any [TOOL:...] commands
-			const toolRegex = /\[TOOL:(GREP_SEARCH|READ_FILE|LIST_FILES|RUN_TEST|GIT_DIFF|WEB_SEARCH|FETCH_URL)\][ \t]*([^\r\n]*)/gi;
+			const toolRegex = /\[TOOL:(GREP_SEARCH|READ_FILE|LIST_FILES|RUN_TEST|GIT_DIFF|WEB_SEARCH|FETCH_URL|PC_EXEC)\][ \t]*([^\r\n]*)/gi;
 			const toolCalls: Array<{ type: string; arg: string }> = [];
 			let tMatch;
 			while ((tMatch = toolRegex.exec(step.reply)) !== null && toolCalls.length < 4) {
@@ -1784,6 +1790,24 @@ ${toolInstructions}${languageRule}`
 					resText = await searchWebDuckDuckGo(tc.arg, 5);
 				} else if (tc.type === 'FETCH_URL') {
 					resText = await fetchWebPageText(tc.arg, 4500);
+				} else if (tc.type === 'PC_EXEC') {
+					try {
+						const pcRes = await executePcCommand(undefined, tc.arg, {
+							requestedBy: `Local AI (${modelOverride || 'DeepSeek R1'})`
+						});
+						if (pcRes.blockedReason) {
+							resText = `BLOCKED / REJECTED: ${pcRes.blockedReason}`;
+						} else {
+							const outParts = [
+								`Host: ${pcRes.hostname} | Exit Code: ${pcRes.exitCode} | Duration: ${pcRes.durationMs}ms`,
+								pcRes.stdout ? `STDOUT:\n${pcRes.stdout.slice(0, 6000)}` : '',
+								pcRes.stderr ? `STDERR:\n${pcRes.stderr.slice(0, 2000)}` : ''
+							].filter(Boolean);
+							resText = outParts.join('\n\n') || '(No output)';
+						}
+					} catch (err: any) {
+						resText = `PC_EXEC ERROR: ${err?.message || err}`;
+					}
 				}
 				toolResults.push(`=== RESULT OF [TOOL:${tc.type}] ${tc.arg} ===\n${resText}`);
 				allThinking.push(`[Executed tool: ${tc.type} "${tc.arg}"] (${resText.length} chars returned)`);
