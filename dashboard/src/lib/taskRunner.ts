@@ -16,6 +16,7 @@ import {
 } from './localCodeEngine';
 import { registerTaskAbort, unregisterTaskAbort } from './runner/abortRegistry';
 import { listPcAgents, executePcCommand } from './pcAgent';
+import { recordProviderRateLimitFromHeaders } from './quotaTracker';
 
 export {
 	validateBranchName,
@@ -1957,6 +1958,7 @@ Do not output git diff markers directly, just output the complete file contents 
 				messages: [{ role: 'user', content: userContent }]
 			})
 		});
+		recordProviderRateLimitFromHeaders('claude', res.headers);
 		if (!res.ok) {
 			const errText = await res.text().catch(() => '');
 			throw new Error(`Anthropic API Error (${res.status}): ${errText}`);
@@ -1987,6 +1989,7 @@ Do not output git diff markers directly, just output the complete file contents 
 				]
 			})
 		});
+		recordProviderRateLimitFromHeaders(`${modelConfig.name || ''} ${modelConfig.modelId || ''} ${endpoint}`, res.headers);
 		if (!res.ok) {
 			const errText = await res.text().catch(() => '');
 			throw new Error(`API Error (${res.status}): ${errText}`);

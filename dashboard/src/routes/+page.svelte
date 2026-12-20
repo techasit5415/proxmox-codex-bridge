@@ -30,6 +30,7 @@
 	import MetricsModal from '../lib/components/MetricsModal.svelte';
 	import SchedulesModal from '../lib/components/SchedulesModal.svelte';
 	import RemotePcModal from '../lib/components/RemotePcModal.svelte';
+	import QuotaModal from '../lib/components/QuotaModal.svelte';
 	import { toast } from '../lib/toast.svelte';
 
 	let { data }: { data: PageData } = $props();
@@ -46,6 +47,8 @@
 	let showMetricsModal = $state<boolean>(false);
 	let showSchedulesModal = $state<boolean>(false);
 	let showRemotePcModal = $state<boolean>(false);
+	let showQuotaModal = $state<boolean>(false);
+	let codexRemainingPct = $state<number | null>(null);
 	let showQuickCommand = $state<boolean>(false);
 	let pendingPcApprovals = $state<
 		Array<{
@@ -823,7 +826,19 @@
 				}
 			} catch {}
 		};
+		const fetchQuotaSummary = async () => {
+			try {
+				const res = await fetch('/api/quota');
+				if (res.ok) {
+					const d = await res.json();
+					codexRemainingPct = d?.codex?.primary?.remainingPercent ?? d?.providers?.openai?.remainingPercent ?? null;
+				}
+			} catch {}
+		};
 		fetchPcApprovals();
+		fetchQuotaSummary();
+
+		const quotaInterval = setInterval(fetchQuotaSummary, 20000);
 
 		const statusInterval = setInterval(() => {
 			fetchStatus();
@@ -845,6 +860,7 @@
 		return () => {
 			clearInterval(statusInterval);
 			clearInterval(historyInterval);
+			clearInterval(quotaInterval);
 			if (currentEventSource) currentEventSource.close();
 		};
 	});
@@ -862,7 +878,9 @@
 		onOpenMetrics={() => (showMetricsModal = true)}
 		onOpenSchedules={() => (showSchedulesModal = true)}
 		onOpenRemotePc={() => (showRemotePcModal = true)}
+		onOpenQuota={() => (showQuotaModal = true)}
 		pendingPcApprovals={pendingPcApprovals.length}
+		{codexRemainingPct}
 	/>
 
 	<!-- Main Workspace Grid -->
@@ -1091,6 +1109,16 @@
 				if (type === 'error') reportError(title, detail || '');
 				else if (type === 'success') toast.success(title, detail);
 				else toast.info(title, detail);
+			}}
+		/>
+	{/if}
+
+	<!-- Cloud AI Quota Modal (OpenAI / Claude / Gemini) -->
+	{#if showQuotaModal}
+		<QuotaModal
+			onClose={() => (showQuotaModal = false)}
+			onUpdated={(s) => {
+				codexRemainingPct = s?.codex?.primary?.remainingPercent ?? s?.providers?.openai?.remainingPercent ?? null;
 			}}
 		/>
 	{/if}

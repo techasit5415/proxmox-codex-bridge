@@ -17,6 +17,14 @@
 	let parsed = $derived(extractThoughtAndBody(result.logs || ''));
 	let isDS = $derived(Boolean(result.provider?.includes('DeepSeek') || result.provider?.includes('KMITL')));
 	let lightboxIndex = $state<number | null>(null);
+	let ctxRemainingPct = $derived.by(() => {
+		const p = (result.provider || '').toLowerCase();
+		if (isDS || p.includes('ollama') || p.includes('qwen') || p.includes('llama') || p.includes('windows pc')) return null;
+		const total = result.tokens?.total_tokens || 0;
+		if (total <= 0) return null;
+		const limit = p.includes('gemini') ? 1_000_000 : 200_000;
+		return Math.max(0, Math.round(100 - Math.min(100, (total / limit) * 100)));
+	});
 </script>
 
 <div class="flex flex-col gap-4 font-sans animate-float-in">
@@ -32,8 +40,13 @@
 			{/if}
 		</div>
 		{#if result.tokens?.total_tokens}
-			<span class="text-[11px] font-mono {isDS ? 'text-violet-700' : 'text-emerald-700'} shrink-0">
-				{fmtTokenBadge(result.tokens)}
+			<span class="text-[11px] font-mono {isDS ? 'text-violet-700' : 'text-emerald-700'} shrink-0 flex items-center gap-1.5">
+				<span>{fmtTokenBadge(result.tokens)}</span>
+				{#if ctxRemainingPct !== null}
+					<span class="px-1.5 py-0.5 rounded-md border text-[10px] font-semibold {ctxRemainingPct >= 50 ? 'bg-emerald-50 border-emerald-200 text-emerald-700' : ctxRemainingPct >= 20 ? 'bg-amber-50 border-amber-200 text-amber-700' : 'bg-rose-50 border-rose-200 text-rose-700'}">
+						Ctx เหลือ {ctxRemainingPct}%
+					</span>
+				{/if}
 			</span>
 		{/if}
 	</div>

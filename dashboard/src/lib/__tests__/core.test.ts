@@ -7,6 +7,11 @@ import { renderMarkdownToHtml } from '../markdown';
 import { collectWorkspaceImages } from '../taskRunner';
 import { isValidCronExpression, matchesCronExpression } from '../scheduler';
 import {
+	parseCodexRateLimitsFromJsonl,
+	extractRateLimitFromHeaders,
+	getContextRemainingInfo
+} from '../quotaTracker';
+import {
 	checkPcCommandSafety,
 	registerPcAgent,
 	pollPcAgentCommands,
@@ -405,5 +410,52 @@ describe('Windows Outbound PC Agent Safety & Long-Poll Roundtrip', () => {
 		try {
 			fs.unlinkSync(shot.filePath);
 		} catch {}
+	});
+});
+
+describe('Cloud AI Token Quota Tracker (OpenAI / Claude / Gemini)', () => {
+	it('parses Codex CLI session JSONL rate_limits accurately', () => {
+		const sampleJsonl = JSON.stringify({
+			timestamp: '2026-12-20T16:55:00.000Z',
+			type: 'event_msg',
+			payload: {
+				type: 'token_count',
+				info: { model_context_window: 200000 },
+				rate_limits: {
+					plan_type: 'plus',
+					primary: { used_percent: 24, window_minutes: 300, resets_at: 1797800000 },
+					secondary: { used_percent: 12.5, window_minutes: 10080, resets_at: 1798300000 }
+				}
+			}
+		});
+		const parsed = parseCodexRateLimitsFromJsonl(sampleJsonl);
+		expect(parsed?.available).toBe(true);
+		expect(parsed?.primary?.remainingPercent).toBe(76);
+		expect(parsed?.primary?.label).toBe('5h Window');
+		expect(parsed?.secondary?.remainingPercent).toBe(87.5);
+		expect(parsed?.secondary?.label).toBe('7d Window');
+	});
+
+	it('extracts live remaining % from OpenAI and Claude HTTP rate-limit headers', () => {
+		const openaiLimit = extractRateLimitFromHeaders('openai', {
+			'x-ratelimit-remaining-tokens': '150000',
+			'x-ratelimit-limit-tokens': '200000',
+			'x-ratelimit-reset-tokens': '12s'
+		});
+		expect(openaiLimit?.remainingPercent).toBe(75);
+
+		const claudeLimit = extractRateLimitFromHeaders('claude', {
+			'anthropic-ratelimit-tokens-remaining': '320000',
+			'anthropic-ratelimit-tokens-limit': '400000'
+		});
+		expect(claudeLimit?.remainingPercent).toBe(80);
+	});
+
+	it('computes context window remaining % only for OpenAI, Claude, and Gemini (not Local AI)', () => {
+		expect(getContextRemainingInfo('Codex', 60000)?.remainingPercent).toBe(70);
+		expect(getContextRemainingInfo('Claude 3.5 Sonnet', 50000)?.remainingPercent).toBe(75);
+		expect(getContextRemainingInfo('Gemini 2.5 Pro', 200000)?.remainingPercent).toBe(80);
+		expect(getContextRemainingInfo('DeepSeek R1 (14b GPU)', 60000)).toBeNull();
+		expect(getContextRemainingInfo('KMITL GPU (qwen2.5-coder)', 60000)).toBeNull();
 	});
 });

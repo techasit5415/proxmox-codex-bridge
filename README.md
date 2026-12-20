@@ -694,6 +694,12 @@ pm2 save
 - สั่งงาน **OpenAI Codex (`!ask`)**, **DeepSeek R1 (`!ds`)**, **คุม Windows PC (`!pc`)**, **จับภาพหน้าจอส่งเข้า Discord (`!screen`)**, และเช็คสถานะ (`!status`) จากมือถือได้ทุกที่ (Zero-dependency ใช้ Node.js 22+ built-in WebSocket + Fail-Closed `DISCORD_ALLOWED_USER_IDS`)
 - อ่านคู่มือตั้งค่าฉบับเต็มได้ที่ [docs/PC_AGENT_AND_DISCORD_BOT.md](docs/PC_AGENT_AND_DISCORD_BOT.md) และ [discord-bot/README.md](discord-bot/README.md)
 
+### 8. Cloud AI Token Quota Tracker (`OpenAI / Codex`, `Claude`, `Gemini`)
+- แสดง **Quota Pill (`Quota XX%`)** บนแถบ Header และหน้าต่าง [QuotaModal.svelte](dashboard/src/lib/components/QuotaModal.svelte) สำหรับติดตาม **% Token ที่เหลือ** เฉพาะค่าย Cloud AI:
+  - **OpenAI Codex CLI (ChatGPT Plus):** อ่าน `rate_limits` จริงจาก `/root/.codex/sessions/*.jsonl` แสดงทั้ง **5h Window** และ **Weekly Window** พร้อมเวลารีเซ็ต
+  - **OpenAI API & Claude API:** จับค่าจริงจาก HTTP Rate-Limit Headers (`x-ratelimit-remaining-tokens`, `anthropic-ratelimit-tokens-remaining`)
+  - **Gemini & Daily Budget:** คำนวณ `% เหลือ` จากยอดใช้งาน 24 ชม. เทียบกับ Daily Budget ที่ปรับตั้งเองได้ + แสดง **Context Window % ที่เหลือ** (`Ctx เหลือ XX%`) บนทุกคำตอบของ OpenAI / Claude / Gemini
+
 ---
 
 ## 18. 📝 บันทึกประวัติการพัฒนา (Changelog)

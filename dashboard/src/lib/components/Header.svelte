@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { ExternalLink, Settings, Layers, BarChart3, Monitor, Activity, Sparkles, Clock, Laptop } from 'lucide-svelte';
+	import { ExternalLink, Settings, Layers, BarChart3, Monitor, Activity, Sparkles, Clock, Laptop, Gauge } from 'lucide-svelte';
 	import type { SystemStatus, TokenStats } from '../types';
 	import { fmtTokens } from '../types';
 
@@ -13,7 +13,9 @@
 		onOpenAnalytics?: () => void;
 		onOpenSchedules?: () => void;
 		onOpenRemotePc?: () => void;
+		onOpenQuota?: () => void;
 		pendingPcApprovals?: number;
+		codexRemainingPct?: number | null;
 	}
 
 	let {
@@ -26,7 +28,9 @@
 		onOpenAnalytics,
 		onOpenSchedules,
 		onOpenRemotePc,
-		pendingPcApprovals = 0
+		onOpenQuota,
+		pendingPcApprovals = 0,
+		codexRemainingPct = null
 	}: Props = $props();
 
 	let isRedisOnline = $derived(status?.redisStatus === 'online');
@@ -84,6 +88,19 @@
 					<strong class="text-rose-600">Offline</strong>
 				{/if}
 			</button>
+
+			<!-- Cloud Quota Pill (OpenAI / Claude / Gemini) -->
+			{#if onOpenQuota}
+				<button
+					type="button"
+					onclick={onOpenQuota}
+					class="tactile-btn flex items-center gap-1.5 px-2.5 py-1.5 rounded-full border font-mono cursor-pointer whitespace-nowrap {codexRemainingPct === null ? 'bg-white hover:bg-slate-50 border-slate-200 text-slate-600' : codexRemainingPct >= 50 ? 'bg-emerald-50/70 hover:bg-emerald-50 border-emerald-200 text-emerald-800' : codexRemainingPct >= 20 ? 'bg-amber-50 hover:bg-amber-100/70 border-amber-200 text-amber-800' : 'bg-rose-50 hover:bg-rose-100/70 border-rose-200 text-rose-700'}"
+					title="ดู % Token ที่เหลือ (OpenAI / Codex, Claude, Gemini)"
+				>
+					<Gauge class="size-3.5 shrink-0" strokeWidth={1.75} />
+					<span>{codexRemainingPct !== null ? `Quota ${codexRemainingPct}%` : 'Quota'}</span>
+				</button>
+			{/if}
 
 			<!-- Compact System Health Pill -->
 			<div
