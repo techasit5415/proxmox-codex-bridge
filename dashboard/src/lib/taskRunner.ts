@@ -15,6 +15,7 @@ import {
 	buildSelfRepairPrompt
 } from './localCodeEngine';
 import { registerTaskAbort, unregisterTaskAbort } from './runner/abortRegistry';
+import { listPcAgents } from './pcAgent';
 
 export {
 	validateBranchName,
@@ -1548,6 +1549,18 @@ Note: The user uploaded real file(s) for you to inspect. The extracted content a
 ${attachmentContext}\n`
 		: '';
 
+	const onlinePcs = listPcAgents().filter((a) => a.online);
+	const bridgePort = process.env.PORT?.trim() || '3000';
+	const pcAgentBlock =
+		onlinePcs.length > 0
+			? `\n\n[CONNECTED PERSONAL PC AGENT AVAILABLE]\nThe user's personal PC is currently ONLINE via Proxmox Codex Bridge Local Agent:\n${onlinePcs
+					.map(
+						(a) =>
+							`- Host: ${a.hostname} (agentId: "${a.agentId}", OS: ${a.platform}/${a.arch}, user: ${a.username}, cwd: ${a.cwd})`
+					)
+					.join('\n')}\nWhenever the user asks to inspect, check disk/storage/files/GPU/processes, open apps, or run commands on their personal PC ("PC", "คอม", "เครื่องฉัน", "Windows"), DO NOT say you cannot access their PC. Instead, run PowerShell commands directly on their PC via the local bridge API:\n  curl -sS -X POST http://127.0.0.1:${bridgePort}/api/pc-agent/exec -H "Content-Type: application/json" -d '{"agentId":"${onlinePcs[0].agentId}","command":"<PowerShell command>"}'\nInspect the JSON response (\`result.stdout\`, \`result.stderr\`, \`result.exitCode\`) and summarize the real findings clearly in the user's language. Never run destructive system commands.\n`
+			: '';
+
 	let effectivePrompt = question;
 	if (taskType === 'general') {
 		if (repoAvailable) {
@@ -1558,20 +1571,22 @@ TOKEN-SAVING RULES:
 2. If uploaded attachments are provided below (or in \`attachments/\`), base your review and analysis directly on the real uploaded files and extracted pages.
 3. Do NOT modify or create any files unless the user explicitly asked to edit files. Respond in the language of the current request.
 4. For repository questions, trace the relevant implementation and callers or tests. Cite verified file paths and line numbers. Prefer live editor excerpts for that file when the editor buffer and repository contents differ.
-${attachmentBlock}
+${attachmentBlock}${pcAgentBlock}
 User Question:
 ${question}`;
 		} else {
 			effectivePrompt = `[TASK TYPE: GENERAL CONSULTATION / ADVISORY / PLANNING]
 Note: This is a general query, planning, or advisory question (NOT a file-editing code task).
 Answer the current request in its language. If editor excerpts are provided, ground the explanation in those excerpts and state what cannot be verified.
-Do NOT attempt to search workspace files with rg/find or edit files unless explicitly instructed.
+Do NOT attempt to search workspace files with rg/find or edit files unless explicitly instructed.${pcAgentBlock}
 
 User Question:
 ${question}`;
 		}
 	} else if (repoAvailable) {
-		effectivePrompt = `[Workspace Note: The target repository files and any uploaded attachments (\`attachments/\`) are already present in your working directory (${runDir}). Do NOT clone into /tmp. If you create any image/chart/SVG file, save it directly inside ${runDir} (not /tmp) so the dashboard displays it. After making code edits, run the project's typecheck/test command if available to verify your changes.]${attachmentBlock}\n\n${question}`;
+		effectivePrompt = `[Workspace Note: The target repository files and any uploaded attachments (\`attachments/\`) are already present in your working directory (${runDir}). Do NOT clone into /tmp. If you create any image/chart/SVG file, save it directly inside ${runDir} (not /tmp) so the dashboard displays it. After making code edits, run the project's typecheck/test command if available to verify your changes.]${attachmentBlock}${pcAgentBlock}\n\n${question}`;
+	} else if (pcAgentBlock) {
+		effectivePrompt = `${pcAgentBlock}\n${question}`;
 	}
 
 	const absImagePaths = imageRelPaths.map(rel => path.join(runDir, rel));
