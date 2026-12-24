@@ -494,9 +494,12 @@
 	async function handleCancelQueueJob(taskId: string) {
 		if (taskId === activeTaskId) isCancelling = true;
 		try {
-			const res = await fetch(`/api/task/${encodeURIComponent(taskId)}`, { method: 'DELETE' });
-			const d = await res.json();
-			if (!d.success) {
+			const res = await fetch(`/api/task/${encodeURIComponent(taskId)}`, {
+				method: 'DELETE',
+				headers: { 'Content-Type': 'application/json' }
+			});
+			const d = await parseJsonSafe(res);
+			if (!res.ok || !d.success) {
 				toast.error('Cancel failed', d.error || 'ไม่สามารถยกเลิกงานได้');
 				if (taskId === activeTaskId) isCancelling = false;
 			} else {

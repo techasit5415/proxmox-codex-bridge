@@ -1425,6 +1425,10 @@ ${toolInstructions}${languageRule}`
 					toolOut = pcRes.blockedReason
 						? `BLOCKED / REJECTED: ${pcRes.blockedReason}`
 						: [`Host: ${pcRes.hostname} | Exit Code: ${pcRes.exitCode} | Duration: ${pcRes.durationMs}ms`, pcRes.stdout ? `STDOUT:\n${pcRes.stdout.slice(0, 6000)}` : '', pcRes.stderr ? `STDERR:\n${pcRes.stderr.slice(0, 2000)}` : ''].filter(Boolean).join('\n\n') || '(No output)';
+				} else if (/(แคป|จับภาพ|screenshot|screen\s*capture|หน้าจอ)/i.test(explicitSlash.arg)) {
+					const shot = await capturePcScreenshot();
+					toolOut = `Captured screenshot from ${shot.hostname}: ${shot.url}`;
+					explicitScreenshotNote = `![PC Screenshot](${shot.url})\n\n*(จับภาพจาก ${shot.hostname} สำเร็จ — หมายเหตุ: โมเดลนี้เป็น text-only หากต้องการให้ AI วิเคราะห์ภาพให้สลับไปใช้ **Codex**)*`;
 				} else {
 					toolOut = `The user wrote a natural-language Windows PC request: "${explicitSlash.arg}".\nYou MUST output one safe, concise PowerShell command using:\n[TOOL:PC_EXEC] <powershell command>\non its own line right now (it runs on their Windows PC through the Approval Gate). After receiving STDOUT/STDERR, summarize the result clearly in Thai.`;
 				}
