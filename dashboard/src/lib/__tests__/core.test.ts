@@ -23,7 +23,7 @@ import {
 	resetPcAgentStateForTests
 } from '../pcAgent';
 import { resolveSafeWorkspace, getSanitizedEnv, slugifyPrompt } from '../runner/workspace';
-import { isSafePublicUrl, sanitizeForApi } from '../runner/web';
+import { isSafePublicUrl, sanitizeForApi, extractAutoSearchQuery } from '../runner/web';
 import { validateBranchName, extractGitHubRepoUrl } from '../runner/git';
 import { resolveModelApiKey, maskApiKeyForClient, saveModels, getModels } from '../models';
 import { encryptSecret, decryptSecret, isEncryptedSecret, resetSharedDbForTests } from '../db';
@@ -544,5 +544,15 @@ describe('OpenAI-Compatible Response Parser (MiniMax / Reasoning / Errors)', () 
 		const empty = parseOpenAICompatibleResponse({ choices: [] });
 		expect(empty.ok).toBe(false);
 		if (!empty.ok) expect(empty.error).toContain('Empty response');
+	});
+});
+
+describe('Auto Web Search Query Extractor', () => {
+	it('extracts clean queries from Thai/English search requests and skips non-search prompts', () => {
+		expect(extractAutoSearchQuery('ค้นหาเกี่ยว nvda')).toBe('nvda');
+		expect(extractAutoSearchQuery('ช่วยหาข้อมูลเกี่ยวกับ SvelteKit 5 ให้หน่อยครับ')).toBe('SvelteKit 5');
+		expect(extractAutoSearchQuery('search for latest NVDA stock news')).toBe('latest NVDA stock news');
+		expect(extractAutoSearchQuery('refactor this function to use async/await')).toBeNull();
+		expect(extractAutoSearchQuery('กรุงเทพใช้เขตเวลาอะไร')).toBeNull();
 	});
 });

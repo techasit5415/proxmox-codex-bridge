@@ -136,6 +136,29 @@ export async function searchWebDuckDuckGo(query: string, maxResults = 6): Promis
 }
 
 /**
+ * Extracts a clean search query when the user explicitly asks to search the web / look up news or prices.
+ * Returns null for regular coding/chat prompts so we don't trigger unnecessary network requests.
+ */
+export function extractAutoSearchQuery(text: string): string | null {
+	const raw = (text || '').trim();
+	if (!raw || raw.length > 260) return null;
+
+	const intentRegex =
+		/(ค้นหา|หาข้อมูล|เสิร์ช|เสิช|เช็[กค]ข่าว|ข่าวล่าสุด|ข่าววันนี้|ข่าวเกี่ยว(?:กับ)?|ราคาหุ้น|ราคาวันนี้|\b(?:web\s*search|search(?:\s+(?:for|about|online))?|look\s*up|google|latest\s+news(?:\s+(?:about|on|for))?|stock\s+price(?:\s+(?:of|for))?)\b)/i;
+	if (!intentRegex.test(raw)) return null;
+
+	let cleaned = raw
+		.replace(/^(?:ช่วย|ลอง|ขอ|กรุณา|please|can you|could you)\s*/i, '')
+		.replace(intentRegex, ' ')
+		.replace(/(?:เกี่ยวกับ|เกี่ยว|เรื่อง|ให้หน่อย|ให้ที|หน่อย|ที|ด้วย|ครับ|ค่ะ|นะ|จ้า|เว็บ|เน็ต|อินเทอร์เน็ต|google|on the web|online|please)/gi, ' ')
+		.replace(/\s+/g, ' ')
+		.trim();
+
+	if (cleaned.length < 2) return null;
+	return cleaned.slice(0, 120);
+}
+
+/**
  * Pre-fetches non-cloned web URLs found in the user prompt so DeepSeek can read external pages directly.
  */
 export async function prefetchPromptWebUrls(

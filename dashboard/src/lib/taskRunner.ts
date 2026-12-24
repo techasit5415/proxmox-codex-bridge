@@ -21,6 +21,7 @@ import { recordProviderRateLimitFromHeaders } from './quotaTracker';
 import { extractImagesFromCodexEvent, collectWorkspaceImages } from './runner/images';
 import { buildCodexPcAgentHint, buildLocalAiPcToolHint } from './runner/pcPromptHint';
 import { runTestGate } from './runner/testGate';
+import { extractAutoSearchQuery } from './runner/web';
 
 export { collectWorkspaceImages, runTestGate };
 
@@ -603,32 +604,33 @@ export async function searchWebDuckDuckGo(query: string, maxResults = 6): Promis
 			body: 'q=' + encodeURIComponent(query.trim()),
 			signal: AbortSignal.timeout(12000)
 		});
-		if (!res.ok) return `[Web Search Error: HTTP ${res.status}]`;
-		const html = await res.text();
-		const strip = (s: string) =>
-			s
-				.replace(/<[^>]+>/g, '')
-				.replace(/&amp;/g, '&')
-				.replace(/&quot;/g, '"')
-				.replace(/&#x27;/g, "'")
-				.replace(/&lt;/g, '<')
-				.replace(/&gt;/g, '>')
-				.replace(/\s+/g, ' ')
-				.trim();
+		if (res.ok) {
+			const html = await res.text();
+			const strip = (s: string) =>
+				s
+					.replace(/<[^>]+>/g, '')
+					.replace(/&amp;/g, '&')
+					.replace(/&quot;/g, '"')
+					.replace(/&#x27;/g, "'")
+					.replace(/&lt;/g, '<')
+					.replace(/&gt;/g, '>')
+					.replace(/\s+/g, ' ')
+					.trim();
 
-		const results: string[] = [];
-		const regex = /<a[^>]+href=["']([^"']+)["'][^>]+class=['"]result-link['"][^>]*>([\s\S]*?)<\/a>[\s\S]*?<td[^>]+class=['"]result-snippet['"][^>]*>([\s\S]*?)<\/td>/gi;
-		let m;
-		while ((m = regex.exec(html)) !== null && results.length < maxResults) {
-			const href = m[1];
-			const title = strip(m[2]);
-			const snippet = strip(m[3]);
-			if (title && href) {
-				results.push(`${results.length + 1}. **${title}**\n   URL: ${href}\n   Snippet: ${snippet}`);
+			const results: string[] = [];
+			const regex = /<a[^>]+href=["']([^"']+)["'][^>]+class=['"]result-link['"][^>]*>([\s\S]*?)<\/a>[\s\S]*?<td[^>]+class=['"]result-snippet['"][^>]*>([\s\S]*?)<\/td>/gi;
+			let m;
+			while ((m = regex.exec(html)) !== null && results.length < maxResults) {
+				const href = m[1];
+				const title = strip(m[2]);
+				const snippet = strip(m[3]);
+				if (title && href) {
+					results.push(`${results.length + 1}. **${title}**\n   URL: ${href}\n   Snippet: ${snippet}`);
+				}
 			}
-		}
-		if (results.length > 0) {
-			return `Web Search Results for "${query}":\n\n` + results.join('\n\n');
+			if (results.length > 0) {
+				return `Web Search Results for "${query}":\n\n` + results.join('\n\n');
+			}
 		}
 	} catch {}
 
@@ -1379,7 +1381,8 @@ If the provided Attached Document Content, Workspace Snapshot, or Pre-Fetched We
   [TOOL:FETCH_URL] https://example.com/page${pcToolInstruction}
 
 For questions about this repository, prefer the live editor excerpt for the current file, since it can contain unsaved changes. Inspect definitions and relevant callers or tests whenever the supplied excerpts are insufficient. Support repository-specific claims with file paths and verified line numbers. State which evidence is missing when the workspace cannot answer the question.
-For questions about exact output, mutations, execution order, or concurrency, trace the indices, changing state, or queue order before stating the result. Give the result and the decisive steps. Report test results only when tools returned them. Only use a tool on its own line when you need more information.`;
+For questions about exact output, mutations, execution order, or concurrency, trace the indices, changing state, or queue order before stating the result. Give the result and the decisive steps. Report test results only when tools returned them. Only use a tool on its own line when you need more information.
+IMPORTANT: If the user asks to search the web, find info/news/stock prices/current events, or check something online and you do not already have live web results in PRE-FETCHED WEB CONTENT, output \`[TOOL:WEB_SEARCH] <query>\` on its own line immediately. NEVER tell the user to go search Google themselves.`;
 
 	const nowThai = new Date().toLocaleString('th-TH', { timeZone: 'Asia/Bangkok', dateStyle: 'full', timeStyle: 'short' });
 	const isThaiPrompt = /[\u0E00-\u0E7F]/.test(currentRequest);
@@ -1395,6 +1398,16 @@ Do NOT output file: blocks or modify files unless explicitly asked to write file
 ${toolInstructions}${languageRule}`
 		: `${buildLocalCoderSystemPrompt(toolInstructions)}${languageRule}`;
 
+	const autoSearchQuery = taskType === 'general' ? extractAutoSearchQuery(currentRequest) : null;
+	let effectiveWebContext = preFetchedWebContext;
+	if (autoSearchQuery) {
+		if (onEvent) await onEvent({ type: 'stage', stage: `Auto Web Search: "${autoSearchQuery}"...` });
+		const autoSearchRes = await searchWebDuckDuckGo(autoSearchQuery, 6);
+		effectiveWebContext = effectiveWebContext
+			? `${autoSearchRes}\n\n${effectiveWebContext}`
+			: autoSearchRes;
+	}
+
 	const contextSections: string[] = [];
 	if (attachmentContext) {
 		contextSections.push(`=== REAL UPLOADED FILES & EXTRACTED DOCUMENT CONTENT ===\n${attachmentContext}`);
@@ -1405,8 +1418,8 @@ ${toolInstructions}${languageRule}`
 	if (symbolEvidence) {
 		contextSections.push(`=== MATCHING WORKSPACE SOURCE LINES ===\n${symbolEvidence}`);
 	}
-	if (preFetchedWebContext) {
-		contextSections.push(`=== PRE-FETCHED WEB CONTENT ===\n${preFetchedWebContext}`);
+	if (effectiveWebContext) {
+		contextSections.push(`=== PRE-FETCHED WEB CONTENT ===\n${effectiveWebContext}`);
 	}
 	if (previousContext) {
 		contextSections.push(`=== EDITOR AND CONVERSATION CONTEXT ===\n${previousContext}`);
