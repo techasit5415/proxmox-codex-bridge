@@ -1717,15 +1717,79 @@ export async function runCustomModelTask(
 	prompt: string,
 	branch: string
 ): Promise<TaskResult> {
-	const taskType = detectTaskType(prompt);
+	const { currentRequest } = splitRequestContext(prompt);
+	const taskType = detectTaskType(currentRequest);
 	let fileList = '';
 	try {
 		const { stdout } = await execAsync('git ls-files', { cwd: target });
 		fileList = stdout.trim().split('\n').slice(0, 50).join('\n');
 	} catch (e) {}
 
+	// Run explicit /tool commands (and auto web search) deterministically for custom models too
+	const explicitSlash = parseExplicitSlashTool(currentRequest);
+	const autoSearchQuery = !explicitSlash && taskType === 'general' ? extractAutoSearchQuery(currentRequest) : null;
+	let toolContext = '';
+	let autoSearchRaw = '';
+	let explicitScreenshotNote = '';
+	let customTestEvidence: TestEvidence | undefined;
+
+	if (explicitSlash) {
+		let toolOut = '';
+		try {
+			if (explicitSlash.tool === 'WEB_SEARCH') {
+				autoSearchRaw = await searchWebDuckDuckGo(explicitSlash.arg, 6);
+				toolOut = autoSearchRaw;
+			} else if (explicitSlash.tool === 'FETCH_URL') {
+				toolOut = await fetchWebPageText(explicitSlash.arg, 5500);
+			} else if (explicitSlash.tool === 'PC_EXEC') {
+				if (isLikelyPowerShellCommand(explicitSlash.arg)) {
+					const pcRes = await executePcCommand(undefined, explicitSlash.arg, {
+						requestedBy: `Slash Tool (${modelConfig.name})`
+					});
+					toolOut = pcRes.blockedReason
+						? `BLOCKED / REJECTED: ${pcRes.blockedReason}`
+						: [`Host: ${pcRes.hostname} | Exit Code: ${pcRes.exitCode} | Duration: ${pcRes.durationMs}ms`, pcRes.stdout ? `STDOUT:\n${pcRes.stdout.slice(0, 6000)}` : '', pcRes.stderr ? `STDERR:\n${pcRes.stderr.slice(0, 2000)}` : ''].filter(Boolean).join('\n\n') || '(No output)';
+				} else if (/(แคป|จับภาพ|screenshot|screen\s*capture|หน้าจอ)/i.test(explicitSlash.arg)) {
+					const shot = await capturePcScreenshot();
+					toolOut = `Captured screenshot from ${shot.hostname}: ${shot.url}`;
+					explicitScreenshotNote = `![PC Screenshot](${shot.url})\n\n*(จับภาพจาก ${shot.hostname} สำเร็จ — หมายเหตุ: หากโมเดลนี้ไม่รองรับภาพ ให้สลับไปใช้ **Codex** เพื่อวิเคราะห์ภาพ)*`;
+				} else {
+					toolOut = `Note: "${explicitSlash.arg}" is a natural-language PC request. Custom models do not have an interactive shell loop yet; run a direct command like \`/pc Get-Process\` or switch to **DeepSeek R1** / **Codex**.`;
+				}
+			} else if (explicitSlash.tool === 'PC_SCREENSHOT') {
+				const shot = await capturePcScreenshot();
+				toolOut = `Captured screenshot from ${shot.hostname}: ${shot.url}`;
+				explicitScreenshotNote = `![PC Screenshot](${shot.url})\n\n*(จับภาพจาก ${shot.hostname} สำเร็จ — หมายเหตุ: หากโมเดลนี้ไม่รองรับภาพ ให้สลับไปใช้ **Codex** เพื่อวิเคราะห์ภาพ)*`;
+			} else if (explicitSlash.tool === 'RUN_TEST') {
+				const ev = await runTestGate(target);
+				customTestEvidence = ev;
+				toolOut = ev.ran
+					? `Test Gate (${ev.testCmd}): ${ev.passed ? 'PASSED' : 'FAILED'}\n${(ev.error || ev.output || '').slice(0, 3000)}`
+					: `No automated tests detected (${ev.output || 'skipped'})`;
+			} else if (explicitSlash.tool === 'GIT_DIFF') {
+				const { stdout: gd } = await execAsync('git diff', { cwd: target, env: getSanitizedEnv() });
+				toolOut = gd.trim() ? sanitizeForApi(gd.trim(), 4000) : '(No modified tracked files yet)';
+			} else if (explicitSlash.tool === 'LIST_FILES') {
+				toolOut = safeReadWorkspaceFile(target, explicitSlash.arg || '.', 3000);
+			} else if (explicitSlash.tool === 'READ_FILE') {
+				const loc = /^(.*):(\d+)(?:-(\d+))?$/.exec(explicitSlash.arg);
+				const start = Math.max(1, Number(loc?.[2] || 1));
+				const end = Math.max(start, Number(loc?.[3] || start + 49));
+				toolOut = safeReadWorkspaceFile(target, loc?.[1] || explicitSlash.arg, 5000, [start, end]);
+			} else if (explicitSlash.tool === 'GREP_SEARCH') {
+				toolOut = await grepWorkspaceCode(target, explicitSlash.arg, 35);
+			}
+		} catch (e: any) {
+			toolOut = `Tool Error (${explicitSlash.command}): ${e?.message || e}`;
+		}
+		toolContext = `=== EXPLICIT TOOL RESULT (${explicitSlash.command} ${explicitSlash.arg}) ===\n${toolOut}\n\n`;
+	} else if (autoSearchQuery) {
+		autoSearchRaw = await searchWebDuckDuckGo(autoSearchQuery, 6);
+		toolContext = `=== PRE-FETCHED WEB CONTENT ===\n${autoSearchRaw}\n\n(IMPORTANT: Present the actual headlines, dates, and clickable markdown links [title](url) directly from the results above.)\n\n`;
+	}
+
 	const systemPrompt = taskType === 'general'
-		? `You are an expert AI assistant and advisor. Provide a clear, detailed, and structured response in the requested language (e.g. Thai).`
+		? `You are an expert AI assistant and advisor. Provide a clear, detailed, and structured response in the requested language (e.g. Thai). Base your answer on any EXPLICIT TOOL RESULT or PRE-FETCHED WEB CONTENT provided.`
 		: `You are an expert software engineer. Given a user task and workspace files, generate the necessary code changes.
 For each file you create or modify, format your response strictly using this syntax:
 file:path/to/file.ext
@@ -1735,8 +1799,8 @@ file:path/to/file.ext
 Do not output git diff markers directly, just output the complete file contents inside the file: block.`;
 
 	const userContent = taskType === 'general'
-		? prompt
-		: `Workspace files:\n${fileList}\n\nTask:\n${prompt}`;
+		? `${toolContext}${prompt}`
+		: `${toolContext}Workspace files:\n${fileList}\n\nTask:\n${prompt}`;
 
 	let reply = '';
 	let thinking = '';
@@ -1857,6 +1921,18 @@ Do not output git diff markers directly, just output the complete file contents 
 		}
 	}
 
+	if (explicitScreenshotNote) {
+		reply = `${explicitScreenshotNote}\n\n${reply.trim()}`;
+	}
+	if (
+		autoSearchRaw &&
+		!autoSearchRaw.startsWith('[Web Search Error') &&
+		!autoSearchRaw.startsWith('No web search results') &&
+		!/https?:\/\//i.test(reply)
+	) {
+		reply = `${reply.trim()}\n\n---\n\n### แหล่งข้อมูลที่ค้นเจอจริง\n\n${autoSearchRaw}`;
+	}
+
 	const thinkSection = thinking ? `<think>\n${thinking}\n</think>\n\n` : '';
 	return {
 		provider: modelConfig.name,
@@ -1864,6 +1940,7 @@ Do not output git diff markers directly, just output the complete file contents 
 		status: 'Success',
 		diff,
 		logs: (thinkSection + reply).trim(),
+		testEvidence: customTestEvidence,
 		tokens: tokens || recordedTokens(0, 0, 0, 'unavailable')
 	};
 }
