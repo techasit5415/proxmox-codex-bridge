@@ -910,6 +910,8 @@
 				liveTaskId={activeTaskId}
 				livePrompt={prompt}
 				liveProvider={provider}
+				bind:provider
+				{models}
 				{thinkingStream}
 				{contentStream}
 				liveStartedAt={activeStartedAt}

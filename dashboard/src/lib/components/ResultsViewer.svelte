@@ -17,6 +17,7 @@
 		ConsensusData,
 		TestEvidence,
 		TaskRecord,
+		AIModelConfig,
 		ProviderMode,
 		TaskBadgeType,
 		ResultsActiveTab
@@ -50,6 +51,8 @@
 		liveTaskId?: string | null;
 		livePrompt?: string;
 		liveProvider?: string;
+		provider?: ProviderMode;
+		models?: AIModelConfig[];
 		thinkingStream?: string;
 		contentStream?: string;
 		liveStartedAt?: number | null;
@@ -80,6 +83,8 @@
 		liveTaskId = null,
 		livePrompt = '',
 		liveProvider = 'codex',
+		provider = $bindable<ProviderMode>('codex'),
+		models = [],
 		thinkingStream = '',
 		contentStream = '',
 		liveStartedAt = null,
@@ -95,6 +100,7 @@
 
 	let followUpInput = $state<string>('');
 	let activeTab = $state<ResultsActiveTab>('thoughts');
+	let customActiveModels = $derived(models.filter((m) => m.active && !m.isBuiltin));
 	let activeModelView = $state<'split' | 'codex' | 'deepseek'>('split');
 	let searchQuery = $state<string>('');
 	let logFilter = $state<'all' | 'thoughts' | 'exec' | 'error'>('all');
@@ -598,8 +604,23 @@
 
 	<!-- Clean Follow-up Input Footer -->
 	{#if !(isExecuting || taskBadgeType === 'running') && (singleResult || dualCodex || consensusResult) && onFollowUp}
-		<div class="border-t border-slate-100 bg-slate-50/70 px-4 py-3 flex items-center gap-2.5">
-			<MessageSquarePlus class="size-4 text-indigo-500 shrink-0" strokeWidth={1.75} />
+		<div class="border-t border-slate-100 bg-slate-50/70 px-4 py-3 flex flex-wrap sm:flex-nowrap items-center gap-2">
+			<MessageSquarePlus class="size-4 text-indigo-500 shrink-0 hidden sm:block" strokeWidth={1.75} />
+			<select
+				bind:value={provider}
+				disabled={isExecuting}
+				aria-label="เลือกโมเดลสำหรับถามต่อ"
+				title="เปลี่ยนโมเดลสำหรับส่งคำถามต่อได้ทันที"
+				class="h-9 max-w-[165px] rounded-xl border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700 focus:border-indigo-400 focus:outline-none disabled:opacity-50 cursor-pointer shrink-0"
+			>
+				<option value="codex">Codex (ChatGPT)</option>
+				<option value="deepseek">DeepSeek R1</option>
+				<option value="both">Dual Compare</option>
+				<option value="consensus">Consensus</option>
+				{#each customActiveModels as m (m.id)}
+					<option value={m.id}>{m.badge || m.name}</option>
+				{/each}
+			</select>
 			<input
 				type="text"
 				bind:value={followUpInput}
@@ -611,13 +632,13 @@
 				}}
 				disabled={isExecuting}
 				placeholder="ถามต่อหรือสั่งแก้เพิ่มจากผลลัพธ์นี้... (กด Enter เพื่อส่ง)"
-				class="flex-1 bg-white border border-slate-200 focus:border-slate-400 focus:ring-2 focus:ring-slate-900/5 rounded-xl px-3.5 py-2 text-[14px] text-slate-800 placeholder:text-slate-400 focus:outline-none disabled:opacity-50 transition-all"
+				class="flex-1 min-w-[180px] bg-white border border-slate-200 focus:border-slate-400 focus:ring-2 focus:ring-slate-900/5 rounded-xl px-3.5 py-2 text-[14px] text-slate-800 placeholder:text-slate-400 focus:outline-none disabled:opacity-50 transition-all"
 			/>
 			<button
 				type="button"
 				onclick={submitFollowUp}
 				disabled={isExecuting || !followUpInput.trim()}
-				class="tactile-btn h-8 px-3.5 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:bg-slate-200 disabled:text-slate-400 text-white text-xs font-medium flex items-center gap-1.5 cursor-pointer shrink-0 whitespace-nowrap"
+				class="tactile-btn h-9 px-3.5 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:bg-slate-200 disabled:text-slate-400 text-white text-xs font-medium flex items-center gap-1.5 cursor-pointer shrink-0 whitespace-nowrap"
 			>
 				<Send class="size-3" strokeWidth={2} />
 				<span>ส่งต่อ</span>
