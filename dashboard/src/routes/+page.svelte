@@ -851,22 +851,37 @@
 					onClear={() => (followUpParent = null)}
 				/>
 			{/if}
-			<TaskInput 
-				bind:prompt 
-				bind:branch 
-				bind:provider 
-				bind:attachments
-				{activeWs}
-				{workspaces}
-				{models}
-				{selectedTaskId} 
-				{isExecuting} 
-				{showQuickCommand}
-				onToggleQuickCommand={() => (showQuickCommand = !showQuickCommand)}
-				onExecute={() => executeTask()}
-				onClearSelected={clearSelectedTask}
-				onSelectWorkspace={selectWorkspace}
-			/>
+			{#if !(singleResult || dualCodex || consensusResult)}
+				<TaskInput 
+					bind:prompt 
+					bind:branch 
+					bind:provider 
+					bind:attachments
+					{activeWs}
+					{workspaces}
+					{models}
+					{selectedTaskId} 
+					{isExecuting} 
+					{showQuickCommand}
+					onToggleQuickCommand={() => (showQuickCommand = !showQuickCommand)}
+					onExecute={() => executeTask()}
+					onClearSelected={clearSelectedTask}
+					onSelectWorkspace={selectWorkspace}
+				/>
+			{:else}
+				<div class="flex items-center justify-between gap-2 px-4 py-2 rounded-xl bg-white border border-slate-200/80 text-xs shadow-2xs">
+					<span class="text-slate-500 truncate">
+						Workspace: <strong class="font-mono text-slate-800">{activeWs === 'all' || activeWs === 'auto-temp' ? 'Auto Scratch' : activeWs}</strong>
+					</span>
+					<button
+						type="button"
+						onclick={clearSelectedTask}
+						class="tactile-btn px-3 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-medium cursor-pointer whitespace-nowrap"
+					>
+						+ เริ่มงานใหม่
+					</button>
+				</div>
+			{/if}
 
 			{#if showQuickCommand}
 				<QuickCommand
