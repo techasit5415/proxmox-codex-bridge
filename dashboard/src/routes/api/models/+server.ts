@@ -2,6 +2,7 @@ import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 import type { AIModelConfig } from '../../../lib/types';
 import { getModels, saveModels, resolveModelApiKey, maskApiKeyForClient } from '../../../lib/models';
+import { parseOpenAICompatibleResponse } from '../../../lib/openaiCompat';
 
 export const GET: RequestHandler = async () => {
 	const models = getModels();
@@ -66,7 +67,7 @@ export const POST: RequestHandler = async ({ request }) => {
 					body: JSON.stringify({
 						model: model.modelId || 'gpt-4o',
 						messages: [{ role: 'user', content: 'Hi' }],
-						max_tokens: 15
+						max_tokens: 128
 					})
 				});
 
@@ -75,7 +76,13 @@ export const POST: RequestHandler = async ({ request }) => {
 					return json({ success: false, error: `API Error (${res.status}): ${errText}` });
 				}
 				const data = await res.json();
-				return json({ success: true, message: `Connected! Response: "${data.choices?.[0]?.message?.content?.trim()}"` });
+				const parsed = parseOpenAICompatibleResponse(data);
+				if (!parsed.ok) {
+					return json({ success: false, error: parsed.error });
+				}
+				const preview = (parsed.content || parsed.thinking).trim().slice(0, 120);
+				const tag = !parsed.content.trim() && parsed.thinking.trim() ? ' (thinking)' : '';
+				return json({ success: true, message: `Connected! Response${tag}: "${preview}"` });
 			}
 
 			if (model.type === 'ollama') {

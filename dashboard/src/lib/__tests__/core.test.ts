@@ -27,6 +27,7 @@ import { isSafePublicUrl, sanitizeForApi } from '../runner/web';
 import { validateBranchName, extractGitHubRepoUrl } from '../runner/git';
 import { resolveModelApiKey, maskApiKeyForClient, saveModels, getModels } from '../models';
 import { encryptSecret, decryptSecret, isEncryptedSecret, resetSharedDbForTests } from '../db';
+import { parseOpenAICompatibleResponse } from '../openaiCompat';
 import {
 	registerTaskAbort,
 	abortRunningTask,
@@ -510,5 +511,38 @@ describe('Unified SQLite Store & AES-256-GCM API Key Encryption', () => {
 		expect(loaded[0].apiKey).not.toContain(rawKey);
 		expect(resolveModelApiKey(loaded[0].apiKey)).toBe(rawKey);
 		expect(maskApiKeyForClient(loaded[0].apiKey)).toBe('sk-...2345');
+	});
+});
+
+describe('OpenAI-Compatible Response Parser (MiniMax / Reasoning / Errors)', () => {
+	it('parses standard content and reasoning_content responses', () => {
+		const std = parseOpenAICompatibleResponse({
+			choices: [{ message: { content: 'Hello!' }, finish_reason: 'stop' }]
+		});
+		expect(std).toEqual({ ok: true, content: 'Hello!', thinking: '', finishReason: 'stop' });
+
+		const thinkOnly = parseOpenAICompatibleResponse({
+			choices: [{ message: { content: null, reasoning_content: 'Let me think...' }, finish_reason: 'length' }]
+		});
+		expect(thinkOnly).toEqual({ ok: true, content: '', thinking: 'Let me think...', finishReason: 'length' });
+	});
+
+	it('catches HTTP-200 MiniMax base_resp errors, error objects, and empty choices', () => {
+		const mmErr = parseOpenAICompatibleResponse({
+			base_resp: { status_code: 2013, status_msg: 'invalid params: unknown model MiniMax-M4' },
+			choices: null
+		});
+		expect(mmErr.ok).toBe(false);
+		if (!mmErr.ok) expect(mmErr.error).toContain('2013');
+
+		const stdErr = parseOpenAICompatibleResponse({
+			error: { message: 'Incorrect API key provided' }
+		});
+		expect(stdErr.ok).toBe(false);
+		if (!stdErr.ok) expect(stdErr.error).toContain('Incorrect API key');
+
+		const empty = parseOpenAICompatibleResponse({ choices: [] });
+		expect(empty.ok).toBe(false);
+		if (!empty.ok) expect(empty.error).toContain('Empty response');
 	});
 });

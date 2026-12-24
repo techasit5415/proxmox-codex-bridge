@@ -6,6 +6,7 @@ import { saveTaskToHistory, getThreadChain } from './history';
 import { detectTaskType, extractThoughtAndBody } from './types';
 import type { AIModelConfig, TaskResult, TestEvidence, TaskJobData, TaskAttachmentMeta, TokenUsage } from './types';
 import { getModels, resolveModelApiKey } from './models';
+import { parseOpenAICompatibleResponse } from './openaiCompat';
 import { envConfig } from './env';
 import {
 	grepWorkspaceCode,
@@ -1707,7 +1708,12 @@ Do not output git diff markers directly, just output the complete file contents 
 			throw new Error(`API Error (${res.status}): ${errText}`);
 		}
 		const data = await res.json();
-		reply = data.choices?.[0]?.message?.content || '';
+		const parsed = parseOpenAICompatibleResponse(data);
+		if (!parsed.ok) {
+			throw new Error(parsed.error);
+		}
+		reply = parsed.content;
+		thinking = parsed.thinking;
 		if (Number.isFinite(data.usage?.prompt_tokens) && Number.isFinite(data.usage?.completion_tokens)) {
 			tokens = recordedTokens(data.usage.prompt_tokens, data.usage.completion_tokens, data.usage.prompt_tokens_details?.cached_tokens || 0);
 		}

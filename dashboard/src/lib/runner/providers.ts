@@ -5,6 +5,7 @@ import fs from 'fs';
 import { detectTaskType } from '../types';
 import type { AIModelConfig, TaskResult } from '../types';
 import { resolveModelApiKey } from '../models';
+import { parseOpenAICompatibleResponse } from '../openaiCompat';
 import { getSanitizedEnv, safeReadWorkspaceFile, buildWorkspaceSnapshot } from './workspace';
 import { fetchWebPageText, searchWebDuckDuckGo } from './web';
 
@@ -410,7 +411,12 @@ Do not output git diff markers directly, just output the complete file contents 
 			throw new Error(`API Error (${res.status}): ${errText}`);
 		}
 		const data = await res.json();
-		reply = data.choices?.[0]?.message?.content || '';
+		const parsed = parseOpenAICompatibleResponse(data);
+		if (!parsed.ok) {
+			throw new Error(parsed.error);
+		}
+		reply = parsed.content;
+		thinking = parsed.thinking;
 		totalTokens = data.usage?.total_tokens || 0;
 	} else if (modelConfig.type === 'ollama') {
 		const endpoint = modelConfig.endpoint || 'http://localhost:11434/api/chat';
