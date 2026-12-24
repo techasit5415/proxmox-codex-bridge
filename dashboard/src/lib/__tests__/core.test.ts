@@ -28,7 +28,7 @@ import { validateBranchName, extractGitHubRepoUrl } from '../runner/git';
 import { resolveModelApiKey, maskApiKeyForClient, saveModels, getModels } from '../models';
 import { encryptSecret, decryptSecret, isEncryptedSecret, resetSharedDbForTests } from '../db';
 import { parseOpenAICompatibleResponse } from '../openaiCompat';
-import { parseExplicitSlashTool } from '../slashTools';
+import { parseExplicitSlashTool, isLikelyPowerShellCommand } from '../slashTools';
 import {
 	registerTaskAbort,
 	abortRunningTask,
@@ -578,5 +578,14 @@ describe('Explicit Slash Tool Parser', () => {
 		expect(parseExplicitSlashTool('/search')).toBeNull();
 		expect(parseExplicitSlashTool('/unknown foo')).toBeNull();
 		expect(parseExplicitSlashTool('hello world')).toBeNull();
+	});
+
+	it('distinguishes direct PowerShell commands from natural-language /pc requests', () => {
+		expect(isLikelyPowerShellCommand('nvidia-smi')).toBe(true);
+		expect(isLikelyPowerShellCommand('Get-Process | Sort-Object CPU -Descending')).toBe(true);
+		expect(isLikelyPowerShellCommand('ipconfig')).toBe(true);
+		expect(isLikelyPowerShellCommand('git status')).toBe(true);
+		expect(isLikelyPowerShellCommand('ดูว่าเครื่องกินแรมเท่าไหร่')).toBe(false);
+		expect(isLikelyPowerShellCommand('check how much disk space is free')).toBe(false);
 	});
 });

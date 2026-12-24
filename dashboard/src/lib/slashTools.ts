@@ -90,6 +90,27 @@ export interface ParsedSlashTool {
 }
 
 /**
+ * Returns true if the argument after `/pc` looks like a direct PowerShell/CLI command.
+ * Natural-language prompts (e.g. Thai text or English sentences) return false so the AI
+ * can translate them into a PowerShell `[TOOL:PC_EXEC]` command and summarize the result.
+ */
+export function isLikelyPowerShellCommand(arg: string): boolean {
+	const raw = (arg || '').trim();
+	if (!raw) return false;
+	if (/[\u0E00-\u0E7F]/.test(raw)) return false;
+
+	if (
+		/^(?:[A-Z][a-z]+-[A-Z][a-zA-Z0-9]*|dir|ls|cd|pwd|cat|type|echo|ipconfig|nvidia-smi|whoami|hostname|tasklist|systeminfo|netstat|ping|tracert|nslookup|curl|wget|git|node|npm|npx|python3?|pip|powershell|pwsh|cmd|wmic|docker|pm2|sc|reg|net|\$[\w:]+)/i.test(
+			raw
+		)
+	) {
+		return true;
+	}
+	if (/[|;]|\$\(|&&/.test(raw)) return true;
+	return false;
+}
+
+/**
  * Parses an explicit leading `/tool [arg]` command written by the user in chat.
  * Returns null when the message is a normal prompt or an unknown slash command.
  */

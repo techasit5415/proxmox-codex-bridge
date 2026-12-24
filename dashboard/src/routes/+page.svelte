@@ -26,6 +26,7 @@
 	import PcApprovalBanner from '../lib/components/PcApprovalBanner.svelte';
 	import ErrorBanner from '../lib/components/ErrorBanner.svelte';
 	import { toast } from '../lib/toast.svelte';
+	import { isLikelyPowerShellCommand } from '../lib/slashTools';
 
 	let { data }: { data: PageData } = $props();
 
@@ -511,7 +512,8 @@
 	async function executeTask(explicitParentId?: string) {
 		if (!prompt.trim() || isExecuting) return;
 
-		// Direct /pc <command> shortcut -> execute on connected Windows PC Local Agent
+		// Direct /pc <command> shortcut -> execute directly ONLY for raw PowerShell/CLI commands;
+		// natural-language requests (e.g. "/pc ดูว่าเครื่องกินแรมเท่าไหร่") flow through the AI agent.
 		const trimmedPrompt = prompt.trim();
 		if (/^\/pc(\s|$)/i.test(trimmedPrompt)) {
 			const pcCmd = trimmedPrompt.replace(/^\/pc\s*/i, '').trim();
@@ -519,7 +521,10 @@
 				goto('/pc');
 				return;
 			}
-			isExecuting = true;
+			if (!isLikelyPowerShellCommand(pcCmd)) {
+				// Natural-language /pc request -> let AI runner handle it via [TOOL:PC_EXEC]
+			} else {
+				isExecuting = true;
 			lastError = null;
 			taskBadge = 'Running on Windows PC...';
 			taskBadgeType = 'running';
@@ -566,7 +571,8 @@
 			} finally {
 				isExecuting = false;
 			}
-			return;
+				return;
+			}
 		}
 
 		isExecuting = true;

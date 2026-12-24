@@ -22,7 +22,7 @@ import { extractImagesFromCodexEvent, collectWorkspaceImages } from './runner/im
 import { buildCodexPcAgentHint, buildLocalAiPcToolHint } from './runner/pcPromptHint';
 import { runTestGate } from './runner/testGate';
 import { extractAutoSearchQuery } from './runner/web';
-import { parseExplicitSlashTool } from './slashTools';
+import { parseExplicitSlashTool, isLikelyPowerShellCommand } from './slashTools';
 
 export { collectWorkspaceImages, runTestGate };
 
@@ -1418,12 +1418,16 @@ ${toolInstructions}${languageRule}`
 			} else if (explicitSlash.tool === 'FETCH_URL') {
 				toolOut = await fetchWebPageText(explicitSlash.arg, 5500);
 			} else if (explicitSlash.tool === 'PC_EXEC') {
-				const pcRes = await executePcCommand(undefined, explicitSlash.arg, {
-					requestedBy: `Slash Tool (${modelOverride || 'DeepSeek R1'})`
-				});
-				toolOut = pcRes.blockedReason
-					? `BLOCKED / REJECTED: ${pcRes.blockedReason}`
-					: [`Host: ${pcRes.hostname} | Exit Code: ${pcRes.exitCode} | Duration: ${pcRes.durationMs}ms`, pcRes.stdout ? `STDOUT:\n${pcRes.stdout.slice(0, 6000)}` : '', pcRes.stderr ? `STDERR:\n${pcRes.stderr.slice(0, 2000)}` : ''].filter(Boolean).join('\n\n') || '(No output)';
+				if (isLikelyPowerShellCommand(explicitSlash.arg)) {
+					const pcRes = await executePcCommand(undefined, explicitSlash.arg, {
+						requestedBy: `Slash Tool (${modelOverride || 'DeepSeek R1'})`
+					});
+					toolOut = pcRes.blockedReason
+						? `BLOCKED / REJECTED: ${pcRes.blockedReason}`
+						: [`Host: ${pcRes.hostname} | Exit Code: ${pcRes.exitCode} | Duration: ${pcRes.durationMs}ms`, pcRes.stdout ? `STDOUT:\n${pcRes.stdout.slice(0, 6000)}` : '', pcRes.stderr ? `STDERR:\n${pcRes.stderr.slice(0, 2000)}` : ''].filter(Boolean).join('\n\n') || '(No output)';
+				} else {
+					toolOut = `The user wrote a natural-language Windows PC request: "${explicitSlash.arg}".\nYou MUST output one safe, concise PowerShell command using:\n[TOOL:PC_EXEC] <powershell command>\non its own line right now (it runs on their Windows PC through the Approval Gate). After receiving STDOUT/STDERR, summarize the result clearly in Thai.`;
+				}
 			} else if (explicitSlash.tool === 'PC_SCREENSHOT') {
 				const shot = await capturePcScreenshot();
 				toolOut = `Captured screenshot from ${shot.hostname}: ${shot.url}`;
