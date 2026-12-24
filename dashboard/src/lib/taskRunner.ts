@@ -1400,12 +1400,13 @@ ${toolInstructions}${languageRule}`
 
 	const autoSearchQuery = taskType === 'general' ? extractAutoSearchQuery(currentRequest) : null;
 	let effectiveWebContext = preFetchedWebContext;
+	let autoSearchRaw = '';
 	if (autoSearchQuery) {
 		if (onEvent) await onEvent({ type: 'stage', stage: `Auto Web Search: "${autoSearchQuery}"...` });
-		const autoSearchRes = await searchWebDuckDuckGo(autoSearchQuery, 6);
+		autoSearchRaw = await searchWebDuckDuckGo(autoSearchQuery, 6);
 		effectiveWebContext = effectiveWebContext
-			? `${autoSearchRes}\n\n${effectiveWebContext}`
-			: autoSearchRes;
+			? `${autoSearchRaw}\n\n${effectiveWebContext}`
+			: autoSearchRaw;
 	}
 
 	const contextSections: string[] = [];
@@ -1419,7 +1420,7 @@ ${toolInstructions}${languageRule}`
 		contextSections.push(`=== MATCHING WORKSPACE SOURCE LINES ===\n${symbolEvidence}`);
 	}
 	if (effectiveWebContext) {
-		contextSections.push(`=== PRE-FETCHED WEB CONTENT ===\n${effectiveWebContext}`);
+		contextSections.push(`=== PRE-FETCHED WEB CONTENT ===\n${effectiveWebContext}\n\n(IMPORTANT: Present the actual headlines, dates, and clickable markdown links [title](url) directly from the results above. Do NOT vaguely say "check the links provided" without printing them.)`);
 	}
 	if (previousContext) {
 		contextSections.push(`=== EDITOR AND CONVERSATION CONTEXT ===\n${previousContext}`);
@@ -1616,6 +1617,16 @@ ${toolInstructions}${languageRule}`
 		for (const [re, rep] of cjkToTech) {
 			finalReply = finalReply.replace(re, ` ${rep} `);
 		}
+	}
+
+	// Always show real fetched search sources if DeepSeek summarized vaguely without printing URLs
+	if (
+		autoSearchRaw &&
+		!autoSearchRaw.startsWith('[Web Search Error') &&
+		!autoSearchRaw.startsWith('No web search results') &&
+		!/https?:\/\//i.test(finalReply)
+	) {
+		finalReply = `${finalReply.trim()}\n\n---\n\n### แหล่งข้อมูลที่ค้นเจอจริง\n\n${autoSearchRaw}`;
 	}
 
 	const combinedThinking = allThinking.join('\n\n');
