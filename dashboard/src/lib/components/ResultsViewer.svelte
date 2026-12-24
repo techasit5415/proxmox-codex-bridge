@@ -23,6 +23,7 @@
 		ResultsActiveTab
 	} from '../types';
 	import { extractThoughtAndBody } from '../types';
+	import { SLASH_TOOLS, type SlashToolItem } from '../slashTools';
 	import DualCompareView from './DualCompareView.svelte';
 	import SingleResultView from './SingleResultView.svelte';
 	import ConsensusView from './ConsensusView.svelte';
@@ -99,8 +100,31 @@
 	}: Props = $props();
 
 	let followUpInput = $state<string>('');
+	let slashToolIndex = $state<number>(0);
+	let dismissSlashMenu = $state<boolean>(false);
+	let followUpInputEl = $state<HTMLInputElement | null>(null);
 	let activeTab = $state<ResultsActiveTab>('thoughts');
 	let customActiveModels = $derived(models.filter((m) => m.active && !m.isBuiltin));
+
+	let slashToolQuery = $derived.by(() => {
+		const trimmed = followUpInput.trimStart();
+		if (!trimmed.startsWith('/')) return null;
+		const firstSpace = trimmed.search(/\s/);
+		if (firstSpace !== -1) return null;
+		return trimmed.toLowerCase();
+	});
+
+	let matchingSlashTools = $derived.by(() => {
+		if (slashToolQuery === null || dismissSlashMenu) return [];
+		return SLASH_TOOLS.filter((t) => t.command.startsWith(slashToolQuery!));
+	});
+
+	function selectSlashTool(item: SlashToolItem) {
+		followUpInput = item.needsArg ? `${item.command} ` : item.command;
+		slashToolIndex = 0;
+		dismissSlashMenu = false;
+		followUpInputEl?.focus();
+	}
 	let activeModelView = $state<'split' | 'codex' | 'deepseek'>('split');
 	let searchQuery = $state<string>('');
 	let logFilter = $state<'all' | 'thoughts' | 'exec' | 'error'>('all');
@@ -604,7 +628,41 @@
 
 	<!-- Clean Follow-up Input Footer -->
 	{#if !(isExecuting || taskBadgeType === 'running') && (singleResult || dualCodex || consensusResult) && onFollowUp}
-		<div class="border-t border-slate-100 bg-slate-50/70 px-4 py-3 flex flex-wrap sm:flex-nowrap items-center gap-2">
+		<div class="relative border-t border-slate-100 bg-slate-50/70 px-4 py-3 flex flex-wrap sm:flex-nowrap items-center gap-2">
+			{#if matchingSlashTools.length > 0}
+				<div
+					class="absolute left-4 right-4 sm:right-auto sm:w-[420px] bottom-full mb-2 z-30 rounded-xl border border-slate-200 bg-white shadow-lg overflow-hidden animate-float-in"
+					role="listbox"
+					aria-label="เลือกคำสั่ง Tool"
+				>
+					<div class="px-3 py-1.5 border-b border-slate-100 bg-slate-50/80 text-[10px] font-medium text-slate-500 flex items-center justify-between">
+						<span>Slash Tools — เลือกเพื่อให้โมเดลเรียกใช้ทันที</span>
+						<span class="font-mono">↑↓ · Enter</span>
+					</div>
+					<div class="max-h-60 overflow-y-auto divide-y divide-slate-100/80">
+						{#each matchingSlashTools as item, i (item.command)}
+							<button
+								type="button"
+								onclick={() => selectSlashTool(item)}
+								onmouseenter={() => (slashToolIndex = i)}
+								class="w-full px-3 py-2 text-left flex items-center justify-between gap-3 cursor-pointer transition-colors {i === slashToolIndex ? 'bg-indigo-50/90 text-indigo-950' : 'hover:bg-slate-50 text-slate-800'}"
+							>
+								<div class="min-w-0">
+									<div class="flex items-center gap-1.5">
+										<code class="text-xs font-mono font-semibold text-indigo-600">{item.command}</code>
+										{#if item.argHint}
+											<span class="text-[11px] font-mono text-slate-400">{item.argHint}</span>
+										{/if}
+									</div>
+									<p class="text-[11px] text-slate-500 truncate mt-0.5">{item.description}</p>
+								</div>
+								<span class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-100 text-slate-500 shrink-0">{item.tool}</span>
+							</button>
+						{/each}
+					</div>
+				</div>
+			{/if}
+
 			<MessageSquarePlus class="size-4 text-indigo-500 shrink-0 hidden sm:block" strokeWidth={1.75} />
 			<select
 				bind:value={provider}
@@ -623,15 +681,45 @@
 			</select>
 			<input
 				type="text"
+				bind:this={followUpInputEl}
 				bind:value={followUpInput}
+				oninput={() => {
+					dismissSlashMenu = false;
+					slashToolIndex = 0;
+				}}
 				onkeydown={(e) => {
+					if (matchingSlashTools.length > 0) {
+						if (e.key === 'ArrowDown') {
+							e.preventDefault();
+							slashToolIndex = (slashToolIndex + 1) % matchingSlashTools.length;
+							return;
+						}
+						if (e.key === 'ArrowUp') {
+							e.preventDefault();
+							slashToolIndex = (slashToolIndex - 1 + matchingSlashTools.length) % matchingSlashTools.length;
+							return;
+						}
+						if (e.key === 'Escape') {
+							e.preventDefault();
+							dismissSlashMenu = true;
+							return;
+						}
+						if (e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey)) {
+							const picked = matchingSlashTools[slashToolIndex] || matchingSlashTools[0];
+							if (picked && (e.key === 'Tab' || followUpInput.trim().toLowerCase() !== picked.command || picked.needsArg)) {
+								e.preventDefault();
+								selectSlashTool(picked);
+								return;
+							}
+						}
+					}
 					if (e.key === 'Enter' && !e.shiftKey) {
 						e.preventDefault();
 						submitFollowUp();
 					}
 				}}
 				disabled={isExecuting}
-				placeholder="ถามต่อหรือสั่งแก้เพิ่มจากผลลัพธ์นี้... (กด Enter เพื่อส่ง)"
+				placeholder="ถามต่อหรือพิมพ์ / เพื่อเลือก Tool... (กด Enter เพื่อส่ง)"
 				class="flex-1 min-w-[180px] bg-white border border-slate-200 focus:border-slate-400 focus:ring-2 focus:ring-slate-900/5 rounded-xl px-3.5 py-2 text-[14px] text-slate-800 placeholder:text-slate-400 focus:outline-none disabled:opacity-50 transition-all"
 			/>
 			<button

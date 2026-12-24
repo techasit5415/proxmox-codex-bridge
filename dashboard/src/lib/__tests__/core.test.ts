@@ -28,6 +28,7 @@ import { validateBranchName, extractGitHubRepoUrl } from '../runner/git';
 import { resolveModelApiKey, maskApiKeyForClient, saveModels, getModels } from '../models';
 import { encryptSecret, decryptSecret, isEncryptedSecret, resetSharedDbForTests } from '../db';
 import { parseOpenAICompatibleResponse } from '../openaiCompat';
+import { parseExplicitSlashTool } from '../slashTools';
 import {
 	registerTaskAbort,
 	abortRunningTask,
@@ -554,5 +555,28 @@ describe('Auto Web Search Query Extractor', () => {
 		expect(extractAutoSearchQuery('search for latest NVDA stock news')).toBe('latest NVDA stock news');
 		expect(extractAutoSearchQuery('refactor this function to use async/await')).toBeNull();
 		expect(extractAutoSearchQuery('กรุงเทพใช้เขตเวลาอะไร')).toBeNull();
+	});
+});
+
+describe('Explicit Slash Tool Parser', () => {
+	it('parses valid /tool commands and rejects missing required args or unknown commands', () => {
+		expect(parseExplicitSlashTool('/search nvda news')).toEqual({
+			command: '/search',
+			tool: 'WEB_SEARCH',
+			arg: 'nvda news'
+		});
+		expect(parseExplicitSlashTool('/screen')).toEqual({
+			command: '/screen',
+			tool: 'PC_SCREENSHOT',
+			arg: ''
+		});
+		expect(parseExplicitSlashTool('/pc Get-Process')).toEqual({
+			command: '/pc',
+			tool: 'PC_EXEC',
+			arg: 'Get-Process'
+		});
+		expect(parseExplicitSlashTool('/search')).toBeNull();
+		expect(parseExplicitSlashTool('/unknown foo')).toBeNull();
+		expect(parseExplicitSlashTool('hello world')).toBeNull();
 	});
 });

@@ -16,12 +16,13 @@ import {
 	buildSelfRepairPrompt
 } from './localCodeEngine';
 import { registerTaskAbort, unregisterTaskAbort } from './runner/abortRegistry';
-import { executePcCommand } from './pcAgent';
+import { executePcCommand, capturePcScreenshot } from './pcAgent';
 import { recordProviderRateLimitFromHeaders } from './quotaTracker';
 import { extractImagesFromCodexEvent, collectWorkspaceImages } from './runner/images';
 import { buildCodexPcAgentHint, buildLocalAiPcToolHint } from './runner/pcPromptHint';
 import { runTestGate } from './runner/testGate';
 import { extractAutoSearchQuery } from './runner/web';
+import { parseExplicitSlashTool } from './slashTools';
 
 export { collectWorkspaceImages, runTestGate };
 
@@ -1398,10 +1399,59 @@ Do NOT output file: blocks or modify files unless explicitly asked to write file
 ${toolInstructions}${languageRule}`
 		: `${buildLocalCoderSystemPrompt(toolInstructions)}${languageRule}`;
 
-	const autoSearchQuery = taskType === 'general' ? extractAutoSearchQuery(currentRequest) : null;
+	let latestTestEvidence: TestEvidence | undefined;
+	const explicitSlash = parseExplicitSlashTool(currentRequest);
+	const autoSearchQuery = !explicitSlash && taskType === 'general' ? extractAutoSearchQuery(currentRequest) : null;
 	let effectiveWebContext = preFetchedWebContext;
 	let autoSearchRaw = '';
-	if (autoSearchQuery) {
+	let explicitToolContext = '';
+	let explicitScreenshotNote = '';
+
+	if (explicitSlash) {
+		if (onEvent) await onEvent({ type: 'stage', stage: `Running Tool ${explicitSlash.command} (${explicitSlash.tool})...` });
+		let toolOut = '';
+		try {
+			if (explicitSlash.tool === 'WEB_SEARCH') {
+				autoSearchRaw = await searchWebDuckDuckGo(explicitSlash.arg, 6);
+				toolOut = autoSearchRaw;
+				effectiveWebContext = effectiveWebContext ? `${autoSearchRaw}\n\n${effectiveWebContext}` : autoSearchRaw;
+			} else if (explicitSlash.tool === 'FETCH_URL') {
+				toolOut = await fetchWebPageText(explicitSlash.arg, 5500);
+			} else if (explicitSlash.tool === 'PC_EXEC') {
+				const pcRes = await executePcCommand(undefined, explicitSlash.arg, {
+					requestedBy: `Slash Tool (${modelOverride || 'DeepSeek R1'})`
+				});
+				toolOut = pcRes.blockedReason
+					? `BLOCKED / REJECTED: ${pcRes.blockedReason}`
+					: [`Host: ${pcRes.hostname} | Exit Code: ${pcRes.exitCode} | Duration: ${pcRes.durationMs}ms`, pcRes.stdout ? `STDOUT:\n${pcRes.stdout.slice(0, 6000)}` : '', pcRes.stderr ? `STDERR:\n${pcRes.stderr.slice(0, 2000)}` : ''].filter(Boolean).join('\n\n') || '(No output)';
+			} else if (explicitSlash.tool === 'PC_SCREENSHOT') {
+				const shot = await capturePcScreenshot();
+				toolOut = `Captured screenshot from ${shot.hostname}: ${shot.url}`;
+				explicitScreenshotNote = `![PC Screenshot](${shot.url})\n\n*(จับภาพจาก ${shot.hostname} สำเร็จ — หมายเหตุ: โมเดลนี้เป็น text-only หากต้องการให้ AI วิเคราะห์ภาพให้สลับไปใช้ **Codex**)*`;
+			} else if (explicitSlash.tool === 'RUN_TEST') {
+				const ev = await runTestGate(runDir);
+				latestTestEvidence = ev;
+				toolOut = ev.ran
+					? `Test Gate (${ev.testCmd}): ${ev.passed ? 'PASSED' : 'FAILED'}\n${(ev.error || ev.output || '').slice(0, 3000)}`
+					: `No automated tests detected (${ev.output || 'skipped'})`;
+			} else if (explicitSlash.tool === 'GIT_DIFF') {
+				const { stdout: gd } = await execAsync('git diff', { cwd: runDir, env: getSanitizedEnv() });
+				toolOut = gd.trim() ? sanitizeForApi(gd.trim(), 4000) : '(No modified tracked files yet)';
+			} else if (explicitSlash.tool === 'LIST_FILES') {
+				toolOut = safeReadWorkspaceFile(runDir, explicitSlash.arg || '.', 3000);
+			} else if (explicitSlash.tool === 'READ_FILE') {
+				const loc = /^(.*):(\d+)(?:-(\d+))?$/.exec(explicitSlash.arg);
+				const start = Math.max(1, Number(loc?.[2] || 1));
+				const end = Math.max(start, Number(loc?.[3] || start + 49));
+				toolOut = safeReadWorkspaceFile(runDir, loc?.[1] || explicitSlash.arg, 5000, [start, end]);
+			} else if (explicitSlash.tool === 'GREP_SEARCH') {
+				toolOut = await grepWorkspaceCode(runDir, explicitSlash.arg, 35);
+			}
+		} catch (e: any) {
+			toolOut = `Tool Error (${explicitSlash.command}): ${e?.message || e}`;
+		}
+		explicitToolContext = `=== EXPLICIT TOOL RESULT (${explicitSlash.command} ${explicitSlash.arg}) ===\n${toolOut}`;
+	} else if (autoSearchQuery) {
 		if (onEvent) await onEvent({ type: 'stage', stage: `Auto Web Search: "${autoSearchQuery}"...` });
 		autoSearchRaw = await searchWebDuckDuckGo(autoSearchQuery, 6);
 		effectiveWebContext = effectiveWebContext
@@ -1410,6 +1460,9 @@ ${toolInstructions}${languageRule}`
 	}
 
 	const contextSections: string[] = [];
+	if (explicitToolContext) {
+		contextSections.push(explicitToolContext);
+	}
 	if (attachmentContext) {
 		contextSections.push(`=== REAL UPLOADED FILES & EXTRACTED DOCUMENT CONTENT ===\n${attachmentContext}`);
 	}
@@ -1443,7 +1496,6 @@ ${toolInstructions}${languageRule}`
 	let finalReply = '';
 	const usage: Array<TokenUsage | undefined> = [];
 	const allModifiedFiles = new Set<string>();
-	let latestTestEvidence: TestEvidence | undefined;
 
 	const runAgentLoop = async (maxTurns: number) => {
 		for (let turn = 0; turn < maxTurns; turn++) {
@@ -1617,6 +1669,10 @@ ${toolInstructions}${languageRule}`
 		for (const [re, rep] of cjkToTech) {
 			finalReply = finalReply.replace(re, ` ${rep} `);
 		}
+	}
+
+	if (explicitScreenshotNote) {
+		finalReply = `${explicitScreenshotNote}\n\n${finalReply.trim()}`;
 	}
 
 	// Always show real fetched search sources if DeepSeek summarized vaguely without printing URLs
