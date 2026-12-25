@@ -27,6 +27,7 @@
 	}: Props = $props();
 
 	let pathname = $derived(page.url.pathname);
+	const appVersion = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '2.6.1';
 
 	let isRedisOnline = $derived(status?.redisStatus === 'online');
 	let queueWait = $derived(status?.queueLength ?? 0);
@@ -62,6 +63,12 @@
 				<BridgeLogo class="size-4.5" />
 			</div>
 			<span class="font-semibold text-[15px] tracking-tight text-slate-900 whitespace-nowrap">codex-bridge</span>
+			<span
+				class="hidden sm:inline-flex items-center px-1.5 py-0.5 rounded-md bg-slate-100 border border-slate-200/80 text-[10px] font-mono font-medium text-slate-500 whitespace-nowrap"
+				title={`Dashboard version v${appVersion}`}
+			>
+				v{appVersion}
+			</span>
 		</a>
 
 		<!-- Primary Multi-Page Navigation -->
