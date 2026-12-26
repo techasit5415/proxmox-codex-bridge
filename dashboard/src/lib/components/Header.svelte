@@ -13,6 +13,7 @@
 	} from 'lucide-svelte';
 	import type { SystemStatus } from '../types';
 	import BridgeLogo from './BridgeLogo.svelte';
+	import UpdateButton from './UpdateButton.svelte';
 
 	interface Props {
 		status: SystemStatus | null;
@@ -27,7 +28,6 @@
 	}: Props = $props();
 
 	let pathname = $derived(page.url.pathname);
-	const appVersion = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '2.6.1';
 
 	let isRedisOnline = $derived(status?.redisStatus === 'online');
 	let queueWait = $derived(status?.queueLength ?? 0);
@@ -57,19 +57,16 @@
 
 <header class="sticky top-0 z-30 border-b border-slate-200/80 bg-white/88 backdrop-blur-md">
 	<div class="max-w-7xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-3 text-xs">
-		<!-- Brand -->
-		<a href="/" class="flex items-center gap-2.5 min-w-0 shrink-0 group">
-			<div class="size-7 rounded-lg bg-slate-900 group-hover:bg-indigo-600 transition-colors text-white flex items-center justify-center shadow-xs shrink-0">
-				<BridgeLogo class="size-4.5" />
-			</div>
-			<span class="font-semibold text-[15px] tracking-tight text-slate-900 whitespace-nowrap">codex-bridge</span>
-			<span
-				class="hidden sm:inline-flex items-center px-1.5 py-0.5 rounded-md bg-slate-100 border border-slate-200/80 text-[10px] font-mono font-medium text-slate-500 whitespace-nowrap"
-				title={`Dashboard version v${appVersion}`}
-			>
-				v{appVersion}
-			</span>
-		</a>
+		<!-- Brand & One-Click Update -->
+		<div class="flex items-center gap-2 min-w-0 shrink-0">
+			<a href="/" class="flex items-center gap-2.5 min-w-0 shrink-0 group">
+				<div class="size-7 rounded-lg bg-slate-900 group-hover:bg-slate-800 transition-colors text-white flex items-center justify-center shadow-xs shrink-0">
+					<BridgeLogo class="size-4.5" />
+				</div>
+				<span class="font-semibold text-[15px] tracking-tight text-slate-900 whitespace-nowrap">codex-bridge</span>
+			</a>
+			<UpdateButton />
+		</div>
 
 		<!-- Primary Multi-Page Navigation -->
 		<nav aria-label="Main navigation" class="flex items-center gap-1 p-1 rounded-xl bg-slate-100/90 border border-slate-200/80 overflow-x-auto">
