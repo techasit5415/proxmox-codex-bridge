@@ -723,6 +723,10 @@ pm2 save
   - `/models` — **Models**: จัดการ AI Models และ API Keys ที่เข้ารหัส AES-256-GCM ใน SQLite
   - `/browser-lab` — **Browser Lab**: ปรับธีมเป็น Editorial Light Theme ให้กลมกลืนทั้งแอป
 - **Custom Hand-Crafted SVG Branding**: เปลี่ยนไอคอน generic เป็น Custom SVG (`BridgeLogo.svelte`, `dashboard/static/favicon.svg`, `vscode-extension/media/bridge-icon.svg`)
+- **One-Click Self-Update Button (`Header.svelte` + `/api/system/update`)**: แสดงป้ายเวอร์ชัน `v2.6.1` (ดึงจาก `package.json`), เช็ก commit ใหม่จาก `origin/main`, กด `Update & Restart` เพื่อรัน `git pull --ff-only && npm run build && pm2 restart` พร้อม auto-reload หน้าเว็บ
+- **Slash Tool Picker (`/`) & Auto Web Search**: เมนู `/search`, `/fetch`, `/pc` (รองรับทั้ง PowerShell และภาษาคน/แคปหน้าจอ), `/screen`, `/test`, `/diff`, `/files`, `/read`, `/grep` ใช้ได้ทั้ง DeepSeek R1 และ Custom Models (`MiniMax-M4`, Claude, Gemini, Ollama) พร้อมต่อท้ายลิงก์แหล่งข้อมูลจริงอัตโนมัติ
+- **MiniMax / OpenAI-Compatible Parser (`openaiCompat.ts`)**: ดัก HTTP-200 error payloads (`base_resp`), รองรับ `reasoning_content`, และเพิ่ม `max_tokens` ตอนเทสต์การเชื่อมต่อ
+- **Chat & UI Polish**: เพิ่ม dropdown เลือกโมเดลในแถบถามต่อด้านล่าง, ซ่อน `TaskInput` ด้านบนระหว่างเปิดแชท, แก้ CSRF 403 ของปุ่ม `Stop` หลัง reverse proxy, และปรับหน้า Analytics/Quota ให้เรียบสะอาดตา (เอา badge `SQLite FTS5` / `(.env)` / `Sparkles` และ gradient จัดๆ ออก)
 
 ### v2.6.0 (Windows Silent Auto-Start, PC Screen Capture, 3-Tier Approval Gate & Two-Way Discord Bot)
 - **Windows Silent Auto-Start (`pc-agent/`)**: เพิ่ม `launch_silent.vbs`, `install-startup.ps1`, และ `uninstall-startup.ps1` รัน PC Agent เงียบๆ ในพื้นหลังตอนเปิดเครื่อง Windows พร้อม auto-re-register (`410 Gone`) และ `globalThis` shared state
