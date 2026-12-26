@@ -90,6 +90,15 @@ export const GET: RequestHandler = async ({ url }) => {
 		checkError = err?.message || 'Failed to check git updates';
 	}
 
+	const lastFailedIdx = lastLog.lastIndexOf('=== UPDATE_FAILED ===');
+	const lastOkIdx = lastLog.lastIndexOf('=== UPDATE_OK ===');
+	const finished = lastFailedIdx >= 0 || lastOkIdx >= 0;
+	const lastFailed = lastFailedIdx > lastOkIdx;
+
+	if (g.__bridgeSelfUpdating && finished) {
+		g.__bridgeSelfUpdating = false;
+	}
+
 	const updating =
 		Boolean(g.__bridgeSelfUpdating) &&
 		Date.now() - (g.__bridgeSelfUpdateStartedAt || 0) < 180_000;
@@ -102,7 +111,7 @@ export const GET: RequestHandler = async ({ url }) => {
 		commits,
 		updating,
 		lastLog,
-		lastFailed: lastLog.includes('=== UPDATE_FAILED ===') && !lastLog.endsWith('=== UPDATE_OK ===\n'),
+		lastFailed,
 		checkError: checkError || undefined
 	});
 };
@@ -115,12 +124,14 @@ export const POST: RequestHandler = async () => {
 		);
 	}
 
-	if (g.__bridgeSelfUpdating && Date.now() - (g.__bridgeSelfUpdateStartedAt || 0) < 180_000) {
-		return json({ ok: false, error: 'An update is already running.' }, { status: 409 });
-	}
-
 	const repoRoot = getRepoRoot();
 	const logPath = getLogPath(repoRoot);
+	const prevLog = readTail(logPath, 500);
+	const prevFinished = prevLog.includes('=== UPDATE_FAILED ===') || prevLog.includes('=== UPDATE_OK ===');
+
+	if (g.__bridgeSelfUpdating && !prevFinished && Date.now() - (g.__bridgeSelfUpdateStartedAt || 0) < 180_000) {
+		return json({ ok: false, error: 'An update is already running.' }, { status: 409 });
+	}
 	const ts = new Date().toISOString();
 
 	try {
