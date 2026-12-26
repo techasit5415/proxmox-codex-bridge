@@ -132,11 +132,15 @@ export const POST: RequestHandler = async () => {
 	g.__bridgeSelfUpdating = true;
 	g.__bridgeSelfUpdateStartedAt = Date.now();
 
-	// Hardcoded safe pipeline: never interpolates user input.
+	// Hardcoded safe script written to disk (avoids shell-escaping bugs with newlines/quotes).
 	// Uses `set -e` so PM2 will NOT restart if git pull or npm run build fails.
-	const script = [
+	const scriptPath = path.join(repoRoot, 'logs', 'self-update.sh');
+	const scriptLines = [
+		'#!/usr/bin/env bash',
 		'set -e',
-		`exec >> ${JSON.stringify(logPath)} 2>&1`,
+		`LOG=${JSON.stringify(logPath)}`,
+		'exec >> "$LOG" 2>&1',
+		'trap \'rc=$?; if [ "$rc" -ne 0 ]; then echo "EXIT CODE: $rc"; echo "=== UPDATE_FAILED ==="; fi\' EXIT',
 		`cd ${JSON.stringify(repoRoot)}`,
 		'echo "[1/3] git pull --ff-only origin main"',
 		'git pull --ff-only origin main',
@@ -146,16 +150,29 @@ export const POST: RequestHandler = async () => {
 		'echo "=== UPDATE_OK ==="',
 		'sleep 1',
 		'pm2 restart proxmox-codex-bridge --update-env'
-	].join('\n');
+	];
 
-	const wrapped = `bash -lc ${JSON.stringify(script)} || { echo "=== UPDATE_FAILED ===" >> ${JSON.stringify(logPath)}; }`;
+	try {
+		fs.writeFileSync(scriptPath, scriptLines.join('\n') + '\n', { encoding: 'utf8', mode: 0o700 });
+	} catch (err: any) {
+		g.__bridgeSelfUpdating = false;
+		return json({ ok: false, error: `Cannot write update script: ${err?.message || err}` }, { status: 500 });
+	}
 
-	const child = spawn('sh', ['-c', wrapped], {
+	const logFd = fs.openSync(logPath, 'a');
+	const child = spawn('bash', [scriptPath], {
 		detached: true,
-		stdio: 'ignore',
-		cwd: repoRoot
+		stdio: ['ignore', logFd, logFd],
+		cwd: repoRoot,
+		env: {
+			...process.env,
+			PATH: `/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:${process.env.PATH || ''}`
+		}
 	});
 	child.unref();
+	try {
+		fs.closeSync(logFd);
+	} catch {}
 
 	return json({ ok: true, started: true, startedAt: ts }, { status: 202 });
 };
