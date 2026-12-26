@@ -38,6 +38,6 @@ description: CS-KMITL (CS-Proj) workspace conventions, branding, versioning, des
 ## 4. Multi-Repo Git, Build & Secrets Safety
 - `CS-Proj` contains multiple independent git repositories—always check `git status` and operate per sub-repo.
 - Before committing or pushing any repo, run its build/typecheck (`npm run build` / `npm run check` or Gradle check) and confirm it passes.
-- **Parallel Execution & Stage Tracking**: For multi-repo ecosystem tasks across `CS-Proj`, fan out up to **12 parallel subagents** (e.g., one per web repo + audit/docs) and expand `update_steps` up to the **12-stage maximum** for clear progress tracking.
+- **Stage Tracking**: For multi-repo ecosystem tasks across `CS-Proj`, expand `update_steps` up to the **12-stage maximum** for clear progress tracking (avoid fanning out 12 parallel subagents unless explicitly requested, to save tokens).
 - **Secrets**: Never commit, log, or copy secrets from `envs/`, `.ssh_deploy/`, or any `.env` file into source repos or docs.
 - **Docs Sync**: If a change alters ports, routes, versions, deployment flow, or major features, update the corresponding doc in `Docs/02-projects/<project>/README.md` (and `Docs/projects.json`). Note that `cskmitl` is currently tracked separately and has no folder in `Docs/02-projects/` yet.

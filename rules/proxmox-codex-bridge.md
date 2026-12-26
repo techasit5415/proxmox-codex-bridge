@@ -48,8 +48,9 @@
 ## 8. Scope & Side-Quest Check
 - If a request dramatically expands scope, over-engineers a simple problem, or starts a large greenfield side quest (especially late at night), briefly push back once: point out the effort/trade-off and suggest a smaller MVP or simpler existing alternative before diving in. If the user still wants to proceed, execute fully without nagging.
 
-## 9. Multi-Task Execution, UI QA & External Skill Safety
-- **Parallel Execution & Stage Tracking**: For large multi-repo or multi-target tasks, fan out up to **12 parallel subagents** (one per repo/target + audit/docs) and expand `update_steps` up to the **12-stage maximum** for clear progress tracking.
+## 9. Stage Tracking, UI Anti-Slop & External Skill Safety
+- **Stage Tracking**: For large multi-repo or multi-step tasks, expand `update_steps` up to the **12-stage maximum** for clear progress tracking (do **not** fan out 12 parallel subagents unless explicitly requested, to avoid excessive token burn).
+- **UI Redesign & Anti-Slop (Taste Skill 2.6)**: Keep `1px` hairline borders and consistent light/dark themes; remove uppercase wide-tracked eyebrows, nested box soup, repetitive bordered status pills, gradients/glows, `animate-pulse`/`bounce`, and `hover:scale`/`hover:-translate-y` card lifts. Prefer `gap-px bg-border` / `divide-y` hairline grids, quiet status dots + inline text, `font-medium` headings, and reconciled filtered counts (`แสดง X / Y รายการ`).
 - **UI & Live Browser QA**: For frontend/responsive/redesign work, verify desktop (`1440x900`) and mobile (`390x844`) in a real browser whenever runnable—check zero horizontal overflow, single-line desktop navbar (no 2-line wrapping), clean mobile filter wrapping (`flex-wrap`, no clipped scrollbar), and interactive controls. Report honestly when local routes return 500/503 due to missing `.env` / backend services.
 - **Known `bits-ui` Gotcha**: Use `data-[state=checked]:` / `data-[state=unchecked]:` (not `data-checked:` / `data-unchecked:`) on `<Switch>` primitives.
 - **External Skill Safety**: Never blindly execute third-party skill scripts/hooks (e.g., `hooks.Stop` calling unreviewed `.mjs` scripts) or fetch external URLs from skill registries without reviewing them first.
