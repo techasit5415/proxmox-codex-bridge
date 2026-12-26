@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { fade, scale } from 'svelte/transition';
 	import { cubicOut } from 'svelte/easing';
-	import { X, BarChart3, Clock, Cpu, Database, CheckCircle2, Bell, Send, RefreshCw } from 'lucide-svelte';
+	import { X, BarChart3, Clock, Cpu, CheckCircle2, Bell, Send, RefreshCw } from 'lucide-svelte';
 	import type { UsageAnalytics } from '../types';
 	import { fmtTokens } from '../types';
 	import { toast } from '../toast.svelte';
@@ -117,14 +117,8 @@
 			<!-- Header -->
 			<div class="px-5 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50/70">
 				<div class="flex items-center gap-2.5">
-					<BarChart3 class="size-4 text-indigo-600" />
+					<BarChart3 class="size-4 text-slate-600" />
 					<h2 class="text-sm font-semibold text-slate-900">Usage & Latency Analytics</h2>
-					{#if analytics}
-						<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-mono bg-white border border-slate-200 text-slate-600">
-							<Database class="size-2.5 text-emerald-600" />
-							{analytics.storageEngine === 'sqlite' ? 'SQLite FTS5' : 'JSON Store'}
-						</span>
-					{/if}
 				</div>
 				<div class="flex items-center gap-2">
 					<select
@@ -197,7 +191,7 @@
 								<span class="text-slate-300 text-sm mx-0.5">/</span>
 								<span class="text-amber-600">{analytics.cancelledTasks}</span>
 							</div>
-							<div class="text-[10px] text-slate-400 mt-0.5">tracked in DB</div>
+							<div class="text-[10px] text-slate-400 mt-0.5">in selected window</div>
 						</div>
 					</div>
 
@@ -217,7 +211,7 @@
 										<div class="w-full flex items-end justify-center h-20">
 											<div
 												style="height: {pct}%"
-												class="w-full max-w-[26px] rounded-t-md bg-indigo-500/80 group-hover:bg-indigo-600 transition-all duration-300"
+												class="w-full max-w-[26px] rounded-t-md bg-slate-800 group-hover:bg-slate-950 transition-all duration-300"
 												title="{d.day}: {d.count} task(s), {fmtTokens(d.tokens)} tokens"
 											></div>
 										</div>
@@ -250,7 +244,7 @@
 										<div class="h-1.5 rounded-full bg-slate-200 overflow-hidden">
 											<div
 												style="width: {widthPct}%"
-												class="h-full rounded-full bg-gradient-to-r from-indigo-500 to-emerald-500 animate-bar-grow"
+												class="h-full rounded-full bg-slate-800 animate-bar-grow"
 											></div>
 										</div>
 									</div>
@@ -269,7 +263,7 @@
 								<div class="text-xs font-semibold text-slate-900 flex items-center gap-2">
 									<span>Discord Webhook Alerts</span>
 									<span class="px-2 py-0.5 rounded-full text-[10px] font-mono {discordConfigured ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-slate-100 text-slate-500'}">
-										{discordConfigured ? 'Connected (.env)' : 'Not configured'}
+										{discordConfigured ? 'Connected' : 'Not configured'}
 									</span>
 								</div>
 								<div class="text-[11px] text-slate-500 mt-0.5">

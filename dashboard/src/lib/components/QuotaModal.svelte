@@ -1,5 +1,6 @@
 <script lang="ts">
-	import { X, Gauge, RefreshCw, Save, Sparkles } from 'lucide-svelte';
+	import { X, Gauge, RefreshCw, Save } from 'lucide-svelte';
+	import BridgeLogo from './BridgeLogo.svelte';
 
 	interface QuotaWindowInfo {
 		label: string;
@@ -191,7 +192,7 @@
 					<div class="rounded-xl border border-emerald-200/80 bg-emerald-50/40 p-4 space-y-3">
 						<div class="flex items-center justify-between gap-2">
 							<div class="flex items-center gap-2 text-xs font-semibold text-slate-900">
-								<Sparkles class="size-3.5 text-emerald-600" />
+								<BridgeLogo class="size-3.5 text-slate-800" />
 								<span>OpenAI Codex CLI ({summary.codex.planType || 'ChatGPT Plus'})</span>
 							</div>
 							<span class="text-[10px] font-mono px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800">
