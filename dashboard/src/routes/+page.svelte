@@ -55,6 +55,7 @@
 	let isCancelling = $state<boolean>(false);
 	let thinkingStream = $state<string>('');
 	let contentStream = $state<string>('');
+	let agentStreams = $state<Record<string, { thinking: string; content: string; lastAt: number }>>({});
 	let followUpParent = $state<{ id: string; prompt: string } | null>(null);
 	let sessionThread = $state<TaskRecord[]>([]);
 	let serverSearchQuery = $state<string>('');
@@ -353,6 +354,7 @@
 		activeStartedAt = Date.now();
 		thinkingStream = '';
 		contentStream = '';
+		agentStreams = {};
 		taskBadge = initialBadge;
 		taskBadgeType = 'running';
 
@@ -369,10 +371,21 @@
 					taskBadge = event.stage;
 					fetchStatus();
 				} else if (event.type === 'token') {
+					const chunk = event.chunk || '';
+					const agentKey = String(event.provider || provider || 'agent');
+					const prev = agentStreams[agentKey] || { thinking: '', content: '', lastAt: 0 };
 					if (event.channel === 'thinking') {
-						thinkingStream += event.chunk || '';
+						thinkingStream += chunk;
+						agentStreams = {
+							...agentStreams,
+							[agentKey]: { thinking: prev.thinking + chunk, content: prev.content, lastAt: Date.now() }
+						};
 					} else {
-						contentStream += event.chunk || '';
+						contentStream += chunk;
+						agentStreams = {
+							...agentStreams,
+							[agentKey]: { thinking: prev.thinking, content: prev.content + chunk, lastAt: Date.now() }
+						};
 					}
 				} else if (event.type === 'done') {
 					eventSource.close();
@@ -864,7 +877,7 @@
 					onClear={() => (followUpParent = null)}
 				/>
 			{/if}
-			{#if !(singleResult || dualCodex || consensusResult)}
+			{#if !(isExecuting || singleResult || dualCodex || consensusResult)}
 				<TaskInput 
 					bind:prompt 
 					bind:branch 
@@ -943,6 +956,7 @@
 				{models}
 				{thinkingStream}
 				{contentStream}
+				{agentStreams}
 				liveStartedAt={activeStartedAt}
 				{isCancelling}
 				onCancelLive={() => activeTaskId && handleCancelQueueJob(activeTaskId)}
