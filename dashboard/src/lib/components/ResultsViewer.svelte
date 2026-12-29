@@ -27,6 +27,8 @@
 		ResultsActiveTab
 	} from '../types';
 	import { extractThoughtAndBody } from '../types';
+	import { copyText } from '../utils';
+	import { toast } from '../toast.svelte';
 	import { SLASH_TOOLS, type SlashToolItem } from '../slashTools';
 	import DualCompareView from './DualCompareView.svelte';
 	import SingleResultView from './SingleResultView.svelte';
@@ -310,21 +312,27 @@
 
 	function copySessionMarkdown() {
 		const md = buildSessionMarkdown();
-		if (navigator.clipboard) {
-			navigator.clipboard.writeText(md).then(() => {
+		copyText(md).then((ok) => {
+			if (ok) {
 				copiedSession = true;
 				setTimeout(() => (copiedSession = false), 1800);
-			}).catch(() => {});
-		}
+			} else {
+				toast.error('Copy failed', 'เบราว์เซอร์ไม่อนุญาตให้คัดลอก');
+			}
+		});
 		showExportMenu = false;
 	}
 
 	function copySessionId() {
-		if (!resolvedSessionId || !navigator.clipboard) return;
-		navigator.clipboard.writeText(resolvedSessionId).then(() => {
-			copiedId = true;
-			setTimeout(() => (copiedId = false), 1600);
-		}).catch(() => {});
+		if (!resolvedSessionId) return;
+		copyText(resolvedSessionId).then((ok) => {
+			if (ok) {
+				copiedId = true;
+				setTimeout(() => (copiedId = false), 1600);
+			} else {
+				toast.error('Copy failed', `ID: ${resolvedSessionId}`);
+			}
+		});
 	}
 
 	function buildGeminiHandoff(): string {
@@ -341,11 +349,15 @@
 	}
 
 	function copyGeminiHandoff() {
-		if (!resolvedSessionId || !navigator.clipboard) return;
-		navigator.clipboard.writeText(buildGeminiHandoff()).then(() => {
-			copiedHandoff = true;
-			setTimeout(() => (copiedHandoff = false), 1800);
-		}).catch(() => {});
+		if (!resolvedSessionId) return;
+		copyText(buildGeminiHandoff()).then((ok) => {
+			if (ok) {
+				copiedHandoff = true;
+				setTimeout(() => (copiedHandoff = false), 1800);
+			} else {
+				toast.error('Copy failed', 'เบราว์เซอร์ไม่อนุญาตให้คัดลอก');
+			}
+		});
 		showExportMenu = false;
 	}
 
@@ -367,9 +379,12 @@
 	function copyCurrentDiff() {
 		const d = getCurrentDiff();
 		if (!d) return;
-		navigator.clipboard.writeText(d);
-		copied = true;
-		setTimeout(() => (copied = false), 2000);
+		copyText(d).then((ok) => {
+			if (ok) {
+				copied = true;
+				setTimeout(() => (copied = false), 2000);
+			}
+		});
 	}
 
 	function getActiveRawLogs(): string {

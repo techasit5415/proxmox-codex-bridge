@@ -6,6 +6,41 @@ export function cn(...inputs: ClassValue[]) {
 	return twMerge(clsx(inputs));
 }
 
+/**
+ * Copies text to clipboard on both HTTPS/localhost (Clipboard API)
+ * and plain HTTP origins (e.g. http://192.168.x.x) via execCommand fallback.
+ */
+export async function copyText(text: string): Promise<boolean> {
+	if (!text) return false;
+	try {
+		if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+			await navigator.clipboard.writeText(text);
+			return true;
+		}
+	} catch {}
+
+	if (typeof document === 'undefined') return false;
+	const ta = document.createElement('textarea');
+	ta.value = text;
+	ta.setAttribute('readonly', '');
+	ta.style.position = 'fixed';
+	ta.style.top = '-9999px';
+	ta.style.left = '-9999px';
+	ta.style.opacity = '0';
+	document.body.appendChild(ta);
+	ta.focus();
+	ta.select();
+	ta.setSelectionRange(0, ta.value.length);
+	let ok = false;
+	try {
+		ok = document.execCommand('copy');
+	} catch {
+		ok = false;
+	}
+	document.body.removeChild(ta);
+	return ok;
+}
+
 export function fmtTokens(n: number | undefined | null): string {
 	if (n === undefined || n === null) return '0';
 	return n.toLocaleString();
