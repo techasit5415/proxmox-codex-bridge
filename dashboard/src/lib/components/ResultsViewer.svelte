@@ -11,7 +11,9 @@
 		RotateCcw,
 		ArrowDown,
 		Copy,
-		Check
+		Check,
+		PanelRightOpen,
+		PanelRightClose
 	} from 'lucide-svelte';
 	import type {
 		TaskResult,
@@ -36,6 +38,7 @@
 	import SessionHistoryBubbles from './SessionHistoryBubbles.svelte';
 	import EmptyStarterView from './EmptyStarterView.svelte';
 	import TestEvidenceView from './TestEvidenceView.svelte';
+	import SidePreviewPanel, { type PreviewFileEntry } from './SidePreviewPanel.svelte';
 
 	interface Props {
 		singleResult: TaskResult | null;
@@ -141,6 +144,72 @@
 	let scrollBodyEl = $state<HTMLDivElement | null>(null);
 	let showScrollToBottom = $state<boolean>(false);
 
+	// Side-by-side live preview (HTML / Markdown)
+	let previewFiles = $state<PreviewFileEntry[]>([]);
+	let selectedPreviewPath = $state<string>('');
+	let showSidePreview = $state<boolean>(false);
+	let dismissedPreviewWs = $state<string>('');
+	let wasExecuting = false;
+
+	async function loadPreviewFiles(ws: string) {
+		if (!ws || ws === 'all' || ws === 'auto-temp') {
+			previewFiles = [];
+			selectedPreviewPath = '';
+			showSidePreview = false;
+			return;
+		}
+		try {
+			const res = await fetch(`/api/workspaces/${encodeURIComponent(ws)}/files`);
+			if (!res.ok) return;
+			const data = await res.json();
+			const list: PreviewFileEntry[] = (Array.isArray(data?.files) ? data.files : []).filter(
+				(f: PreviewFileEntry) => f.isHtml || f.isMarkdown
+			);
+			previewFiles = list;
+			if (!list.length) {
+				selectedPreviewPath = '';
+				showSidePreview = false;
+				return;
+			}
+			const hasHtml = list.some((f) => f.isHtml);
+			if (!selectedPreviewPath || !list.some((f) => f.path === selectedPreviewPath)) {
+				const preferred = list.find((f) => f.isHtml && f.name.toLowerCase() === 'index.html')
+					|| list.find((f) => f.isHtml)
+					|| list[0];
+				selectedPreviewPath = preferred.path;
+			}
+			if (hasHtml && dismissedPreviewWs !== ws) {
+				showSidePreview = true;
+			}
+		} catch {}
+	}
+
+	function toggleSidePreview() {
+		if (showSidePreview) {
+			showSidePreview = false;
+			dismissedPreviewWs = resolvedWorkspace;
+		} else {
+			showSidePreview = true;
+			dismissedPreviewWs = '';
+		}
+	}
+
+	$effect(() => {
+		const ws = resolvedWorkspace;
+		const running = isExecuting;
+		if (ws) {
+			if (wasExecuting && !running) {
+				dismissedPreviewWs = '';
+			}
+			loadPreviewFiles(ws);
+		} else {
+			previewFiles = [];
+			selectedPreviewPath = '';
+			showSidePreview = false;
+		}
+		wasExecuting = running;
+	});
+
 	function scrollToBottom(smooth = true) {
 		if (!scrollBodyEl) return;
 		scrollBodyEl.scrollTo({
@@ -179,6 +248,9 @@
 	);
 	let resolvedSessionId = $derived(
 		selectedTaskId || sessionThread[sessionThread.length - 1]?.id || liveTaskId || ''
+	);
+	let showSplitPreview = $derived(
+		Boolean(showSidePreview && activeTab === 'thoughts' && hasActiveOutput && resolvedWorkspace && previewFiles.length > 0)
 	);
 
 	function buildSessionMarkdown(): string {
@@ -450,6 +522,22 @@
 
 		<!-- Compact Single-Line Actions -->
 		<div class="flex items-center gap-1.5 shrink-0">
+			{#if hasActiveOutput && previewFiles.length > 0}
+				<button
+					type="button"
+					onclick={toggleSidePreview}
+					class="tactile-btn text-[11px] px-2.5 py-1 rounded-lg border flex items-center gap-1 font-medium cursor-pointer whitespace-nowrap {showSidePreview && activeTab === 'thoughts' ? 'bg-slate-900 border-slate-900 text-white' : 'bg-white hover:bg-slate-50 border-slate-200 text-slate-600'}"
+					title="แสดง/ซ่อน Live Preview ด้านข้าง"
+				>
+					{#if showSidePreview && activeTab === 'thoughts'}
+						<PanelRightClose class="size-3" />
+					{:else}
+						<PanelRightOpen class="size-3 text-emerald-600" />
+					{/if}
+					<span class="hidden sm:inline">Preview</span>
+				</button>
+			{/if}
+
 			{#if hasActiveOutput && resolvedSessionId}
 				<button
 					type="button"
@@ -593,50 +681,70 @@
 		class="p-5 sm:p-6 overflow-y-auto overscroll-contain flex-1 text-[14px] leading-relaxed bg-white"
 	>
 		{#if activeTab === 'thoughts'}
-			<SessionHistoryBubbles {sessionThread} />
+			<div class={showSplitPreview ? 'grid grid-cols-1 lg:grid-cols-12 gap-5 items-start' : ''}>
+				<div class={showSplitPreview ? 'lg:col-span-5 min-w-0' : ''}>
+					<SessionHistoryBubbles {sessionThread} />
 
-			{#if consensusResult}
-				<ConsensusView consensus={consensusResult} />
-			{:else if dualCodex && dualDeepSeek}
-				<DualCompareView
-					codex={dualCodex}
-					deepseek={dualDeepSeek}
-					workspace={wsDetails?.name || ''}
-					{activeModelView}
-					onChangeModelView={(v) => (activeModelView = v)}
-				/>
-			{:else if singleResult}
-				<SingleResultView result={singleResult} onViewDiffTab={() => (activeTab = 'diff')} />
-			{:else if terminalLogs}
-				<pre class="text-xs font-mono text-slate-700 bg-slate-50 border border-slate-200/80 rounded-xl p-4 whitespace-pre-wrap overflow-x-auto">{terminalLogs}</pre>
-			{:else if !isExecuting}
-				<EmptyStarterView {recentHistory} {onApplyStarter} {onSelectHistoryTask} />
-			{/if}
+					{#if consensusResult}
+						<ConsensusView consensus={consensusResult} />
+					{:else if dualCodex && dualDeepSeek}
+						<DualCompareView
+							codex={dualCodex}
+							deepseek={dualDeepSeek}
+							workspace={wsDetails?.name || ''}
+							{activeModelView}
+							onChangeModelView={(v) => (activeModelView = v)}
+						/>
+					{:else if singleResult}
+						<SingleResultView result={singleResult} onViewDiffTab={() => (activeTab = 'diff')} />
+					{:else if terminalLogs}
+						<pre class="text-xs font-mono text-slate-700 bg-slate-50 border border-slate-200/80 rounded-xl p-4 whitespace-pre-wrap overflow-x-auto">{terminalLogs}</pre>
+					{:else if !isExecuting}
+						<EmptyStarterView {recentHistory} {onApplyStarter} {onSelectHistoryTask} />
+					{/if}
 
-			{#if isExecuting}
-				<div bind:this={liveAnchorEl} class="mt-5 pt-5 border-t border-slate-100 space-y-3 animate-float-in">
-					{#if livePrompt.trim()}
-						<div class="flex justify-end">
-							<div class="max-w-[85%] rounded-2xl rounded-tr-sm bg-indigo-600 text-white px-4 py-2.5 text-[14.5px] whitespace-pre-wrap shadow-xs">
-								<div class="text-[10px] font-mono text-indigo-200 mb-0.5">
-									Turn {sessionThread.length + 1} · You
+					{#if isExecuting}
+						<div bind:this={liveAnchorEl} class="mt-5 pt-5 border-t border-slate-100 space-y-3 animate-float-in">
+							{#if livePrompt.trim()}
+								<div class="flex justify-end">
+									<div class="max-w-[85%] rounded-2xl rounded-tr-sm bg-indigo-600 text-white px-4 py-2.5 text-[14.5px] whitespace-pre-wrap shadow-xs">
+										<div class="text-[10px] font-mono text-indigo-200 mb-0.5">
+											Turn {sessionThread.length + 1} · You
+										</div>
+										{livePrompt}
+									</div>
 								</div>
-								{livePrompt}
-							</div>
+							{/if}
+							<LiveStreamPanel
+								taskId={liveTaskId}
+								stage={taskBadge}
+								provider={liveProvider}
+								{thinkingStream}
+								{contentStream}
+								startedAt={liveStartedAt}
+								{isCancelling}
+								onCancel={onCancelLive}
+							/>
 						</div>
 					{/if}
-					<LiveStreamPanel
-						taskId={liveTaskId}
-						stage={taskBadge}
-						provider={liveProvider}
-						{thinkingStream}
-						{contentStream}
-						startedAt={liveStartedAt}
-						{isCancelling}
-						onCancel={onCancelLive}
-					/>
 				</div>
-			{/if}
+
+				{#if showSplitPreview}
+					<div class="lg:col-span-7 min-w-0">
+						<SidePreviewPanel
+							workspace={resolvedWorkspace}
+							files={previewFiles}
+							selectedPath={selectedPreviewPath}
+							onSelectPath={(p) => (selectedPreviewPath = p)}
+							onClose={() => {
+								showSidePreview = false;
+								dismissedPreviewWs = resolvedWorkspace;
+							}}
+							onRefreshList={() => loadPreviewFiles(resolvedWorkspace)}
+						/>
+					</div>
+				{/if}
+			</div>
 
 		<!-- DIFF TAB -->
 		{:else if activeTab === 'diff' || activeTab === 'deepseek_diff'}

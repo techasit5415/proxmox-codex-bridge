@@ -14,6 +14,21 @@ export const GET: RequestHandler = async () => {
 		const dirs = fs
 			.readdirSync(WORKSPACES_DIR, { withFileTypes: true })
 			.filter((d) => d.isDirectory())
+			.map((d) => {
+				const isTemp = d.name.startsWith('temp-');
+				let mtime = 0;
+				if (isTemp) {
+					try {
+						mtime = fs.statSync(path.join(WORKSPACES_DIR, d.name)).mtimeMs;
+					} catch {}
+				}
+				return { name: d.name, isTemp, mtime };
+			})
+			.sort((a, b) => {
+				if (a.isTemp && b.isTemp) return b.mtime - a.mtime;
+				if (a.isTemp !== b.isTemp) return a.isTemp ? 1 : -1;
+				return a.name.localeCompare(b.name);
+			})
 			.map((d) => d.name);
 
 		return json({ workspaces: dirs });
