@@ -1,5 +1,5 @@
 import type { Handle } from '@sveltejs/kit/hooks';
-import { checkAccess } from '$lib/server/access';
+import { checkAccess, keyDigest } from '$lib/server/access';
 import { startTaskWorker } from '$lib/queue';
 import { startScheduler } from '$lib/scheduler';
 
@@ -7,13 +7,13 @@ import { startScheduler } from '$lib/scheduler';
 startTaskWorker();
 startScheduler();
 
-const BRIDGE_API_KEY = process.env.BRIDGE_API_KEY?.trim() || '';
+const digest = keyDigest(process.env.BRIDGE_API_KEY ?? '', process.env.BRIDGE_API_KEY_HASH);
 
-if (!BRIDGE_API_KEY) console.error('[Security] BRIDGE_API_KEY missing. Dashboard and API disabled.');
+if (!digest) console.error('[Security] Missing or invalid bridge credentials. Dashboard and API disabled.');
 
 export const handle: Handle = ({ event, resolve }) => {
 	if (event.url.pathname === '/favicon.ico') return new Response(null, { status: 204 });
-	return checkAccess(event.request, event.url.origin, BRIDGE_API_KEY) ?? resolve(event);
+	return checkAccess(event.request, event.url.origin, digest) ?? resolve(event);
 };
 
 export const handleError = ({ error, event, status, message }: { error: any; event: any; status: number; message: string }) => {

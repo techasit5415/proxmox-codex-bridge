@@ -33,6 +33,7 @@
 	// State: Default to 'all' (Unselected / Auto-Temp mode) — NEVER auto-select first workspace on refresh!
 	let status = $state<SystemStatus | null>(null);
 	let workspaces = $state<string[]>([]);
+	let showWorkspace = $state(false);
 	let activeWs = $state<string>('all');
 	let wsDetails = $state<WorkspaceDetails | null>(null);
 	let models = $state<AIModelConfig[]>([]);
@@ -824,9 +825,16 @@
 </script>
 
 <!-- Main Workspace Grid -->
-<div class="flex-1 max-w-7xl w-full mx-auto p-4 sm:p-6 flex flex-col lg:flex-row gap-6">
+<div class="flex-1 max-w-7xl w-full mx-auto p-3 sm:p-6 flex flex-col lg:flex-row gap-3 lg:gap-6">
 		<!-- Left Sidebar (locked 272px for wider workspace) -->
-		<aside class="w-full lg:w-[272px] flex flex-col gap-4 shrink-0">
+		<button type="button" aria-expanded={showWorkspace} aria-controls="workspace-panel"
+			onclick={() => (showWorkspace = !showWorkspace)}
+			class="lg:hidden flex items-center gap-2 min-h-12 rounded-xl border border-slate-200 bg-white px-3 text-sm font-medium shadow-xs">
+			<span>Workspace &amp; History</span>
+			<span class="ml-auto min-w-0 flex-1 truncate text-right text-xs text-indigo-700">{activeWs === 'all' ? 'Auto' : activeWs}</span>
+			<span aria-hidden="true" class="text-lg text-slate-500">{showWorkspace ? '−' : '+'}</span>
+		</button>
+		<aside id="workspace-panel" class="w-full lg:w-[272px] {showWorkspace ? 'flex' : 'hidden'} lg:flex flex-col gap-4 shrink-0">
 			<WorkspaceSidebar 
 				{workspaces} 
 				{activeWs} 

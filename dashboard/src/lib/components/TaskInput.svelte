@@ -240,7 +240,7 @@
 		isDraggingOver = false;
 	}}
 	ondrop={handleDrop}
-	class="surface-card rounded-2xl p-4 sm:p-5 flex flex-col gap-3.5 transition-all {isDraggingOver ? 'ring-2 ring-indigo-500 bg-indigo-50/40' : 'focus-within:border-slate-300 focus-within:ring-4 focus-within:ring-slate-900/[0.03]'}"
+	class="surface-card rounded-2xl p-3 sm:p-5 flex flex-col gap-3.5 transition-all {isDraggingOver ? 'ring-2 ring-indigo-500 bg-indigo-50/40' : 'focus-within:border-slate-300 focus-within:ring-4 focus-within:ring-slate-900/[0.03]'}"
 >
 	{#if selectedTaskId}
 		<div class="flex items-center justify-between px-3 py-2 rounded-xl bg-slate-50 border border-slate-200/80 text-xs">
@@ -302,10 +302,10 @@
 		</div>
 
 		<!-- Model Selector -->
-		<div class="flex items-center gap-2">
+		<div class="flex w-full sm:w-auto items-center gap-2">
 			<select
 				bind:value={provider}
-				class="bg-white hover:bg-slate-50 text-slate-800 border border-slate-200 hover:border-slate-300 rounded-xl px-3 py-1.5 text-xs font-medium focus:outline-none focus:border-slate-400 cursor-pointer transition-colors max-w-[240px] shadow-2xs"
+				class="bg-white hover:bg-slate-50 text-slate-800 border border-slate-200 hover:border-slate-300 rounded-xl px-3 py-1.5 text-xs font-medium focus:outline-none focus:border-slate-400 cursor-pointer transition-colors w-full sm:w-auto sm:max-w-[240px] shadow-2xs"
 				title="เลือกโมเดล / โหมดการทำงาน"
 			>
 				<optgroup label="Core Engines & Modes">
@@ -341,7 +341,7 @@
 			onpaste={handlePaste}
 			rows="3"
 			placeholder="พิมพ์คำถาม, พิมพ์ / เพื่อใช้ Slash Presets, กด Ctrl+V วางรูป หรือลากไฟล์มาวางที่นี่... (⌘Enter เพื่อรัน)"
-			class="w-full p-3.5 bg-slate-50/70 focus:bg-white border border-slate-200/90 focus:border-slate-300 rounded-xl text-[15px] text-slate-900 focus:outline-none resize-y font-sans placeholder:text-slate-400 leading-relaxed transition-colors"
+			class="w-full p-3.5 bg-slate-50/70 focus:bg-white border border-slate-200/90 focus:border-slate-300 rounded-xl text-base sm:text-[15px] text-slate-900 focus:outline-none resize-y font-sans placeholder:text-slate-400 leading-relaxed transition-colors"
 		></textarea>
 
 		{#if pasteNotice}
@@ -456,12 +456,12 @@
 			{/if}
 		</div>
 
-		<div class="flex items-center gap-2 shrink-0">
+		<div class="flex w-full sm:w-auto items-center gap-2 shrink-0">
 			{#if onToggleQuickCommand}
 				<button
 					type="button"
 					onclick={onToggleQuickCommand}
-					class="tactile-btn h-9 px-2.5 rounded-xl border text-xs flex items-center gap-1.5 cursor-pointer {showQuickCommand ? 'bg-slate-900 border-slate-900 text-white' : 'bg-white border-slate-200 text-slate-500 hover:text-slate-900 hover:bg-slate-50'}"
+					class="tactile-btn h-12 sm:h-9 px-2.5 rounded-xl border text-xs flex items-center gap-1.5 cursor-pointer {showQuickCommand ? 'bg-slate-900 border-slate-900 text-white' : 'bg-white border-slate-200 text-slate-500 hover:text-slate-900 hover:bg-slate-50'}"
 					title="Toggle Quick Terminal Command"
 				>
 					<Terminal class="size-3.5" strokeWidth={1.75} />
@@ -473,7 +473,7 @@
 				onclick={onExecute}
 				disabled={isExecuting || !prompt.trim()}
 				title="Enter เพื่อส่ง · Shift+Enter เพื่อขึ้นบรรทัดใหม่"
-				class="tactile-btn h-9 px-5 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:bg-slate-200 disabled:text-slate-400 text-white font-medium text-[13px] shadow-sm flex items-center gap-2 cursor-pointer shrink-0 whitespace-nowrap"
+				class="tactile-btn flex-1 sm:flex-none justify-center h-12 sm:h-9 px-5 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:bg-slate-200 disabled:text-slate-400 text-white font-medium text-[13px] shadow-sm flex items-center gap-2 cursor-pointer shrink-0 whitespace-nowrap"
 			>
 				{#if isExecuting}
 					<RefreshCw class="size-3.5 animate-spin" strokeWidth={2} />
@@ -564,3 +564,11 @@
 		</div>
 	{/if}
 </div>
+
+<style>
+	@media (max-width: 639px) {
+		select { min-height: 44px; max-width: 100%; font-size: 16px; }
+		.tactile-btn { min-height: 44px; }
+		textarea { min-height: 9rem; }
+	}
+</style>

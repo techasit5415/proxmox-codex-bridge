@@ -1,19 +1,32 @@
-import { timingSafeEqual } from 'node:crypto';
+import { createHash, timingSafeEqual } from 'node:crypto';
 
-function matches(value: string, expected: string) {
-	const actual = Buffer.from(value);
-	const secret = Buffer.from(expected);
-	return actual.length === secret.length && timingSafeEqual(actual, secret);
+export function keyDigest(key: string, configuredHash?: string): Buffer | null {
+	if (configuredHash !== undefined) {
+		const hex = configuredHash.trim();
+		return /^[a-f0-9]{64}$/i.test(hex) ? Buffer.from(hex, 'hex') : null;
+	}
+	return key.trim() ? createHash('sha256').update(key.trim()).digest() : null;
 }
 
-export function checkAccess(request: Request, origin: string, key: string): Response | undefined {
-	if (!key.trim()) return Response.json({ error: 'Bridge authentication unavailable' }, { status: 503 });
+export function checkAccess(request: Request, origin: string, digest: Buffer | null): Response | undefined {
+	if (!digest) return Response.json({ error: 'Bridge authentication unavailable' }, { status: 503 });
 
 	const auth = request.headers.get('authorization') ?? '';
-	if (matches(auth, 'Bearer ' + key)) return;
+	const basic = auth.startsWith('Basic ');
+	let candidate: Buffer | undefined;
+	if (auth.startsWith('Bearer ')) {
+		candidate = Buffer.from(auth.slice(7));
+	} else if (basic) {
+		const encoded = auth.slice(6);
+		const decoded = Buffer.from(encoded, 'base64');
+		const prefix = Buffer.from('bridge:');
+		if (decoded.toString('base64') === encoded && decoded.subarray(0, prefix.length).equals(prefix)) {
+			candidate = decoded.subarray(prefix.length);
+		}
+	}
 
-	// Browser credentials are sent automatically, including on EventSource requests.
-	if (matches(auth, 'Basic ' + Buffer.from('bridge:' + key).toString('base64'))) {
+	if (candidate?.length && timingSafeEqual(createHash('sha256').update(candidate).digest(), digest)) {
+		if (!basic) return;
 		const source = request.headers.get('origin');
 		if ((source !== null || !['GET', 'HEAD'].includes(request.method)) && source !== origin) {
 			return Response.json({ error: 'Forbidden origin' }, { status: 403 });
