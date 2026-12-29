@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { renderMarkdownToHtml } from '../markdown';
+	import { copyText } from '../utils';
 	import ImageLightbox from './ImageLightbox.svelte';
 
 	interface Props {
@@ -60,8 +61,9 @@
 			const block = copyBtn.closest('[data-code-block]');
 			const codeEl = block?.querySelector('pre code');
 			const text = codeEl?.textContent || '';
-			if (text && navigator.clipboard) {
-				navigator.clipboard.writeText(text).then(() => {
+			if (text) {
+				copyText(text).then((ok) => {
+					if (!ok) return;
 					const orig = copyBtn.textContent || 'Copy';
 					copyBtn.textContent = 'Copied!';
 					copyBtn.classList.add('text-emerald-700', 'border-emerald-300', 'bg-emerald-50');
@@ -69,7 +71,7 @@
 						copyBtn.textContent = orig;
 						copyBtn.classList.remove('text-emerald-700', 'border-emerald-300', 'bg-emerald-50');
 					}, 1800);
-				}).catch(() => {});
+				});
 			}
 			return;
 		}

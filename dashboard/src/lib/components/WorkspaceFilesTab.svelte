@@ -15,6 +15,7 @@
 	} from 'lucide-svelte';
 	import ImageLightbox from './ImageLightbox.svelte';
 	import MarkdownRenderer from './MarkdownRenderer.svelte';
+	import { copyText } from '../utils';
 
 	interface WorkspaceFileEntry {
 		path: string;
@@ -124,11 +125,12 @@
 	}
 
 	function copyCode() {
-		if (!fileContent || !navigator.clipboard) return;
-		navigator.clipboard.writeText(fileContent).then(() => {
+		if (!fileContent) return;
+		copyText(fileContent).then((ok) => {
+			if (!ok) return;
 			copied = true;
 			setTimeout(() => (copied = false), 1800);
-		}).catch(() => {});
+		});
 	}
 
 	$effect(() => {

@@ -165,7 +165,7 @@
 			if (!res.ok) return;
 			const data = await res.json();
 			const list: PreviewFileEntry[] = (Array.isArray(data?.files) ? data.files : []).filter(
-				(f: PreviewFileEntry) => f.isHtml || f.isMarkdown
+				(f: PreviewFileEntry) => f.isHtml
 			);
 			previewFiles = list;
 			if (!list.length) {
