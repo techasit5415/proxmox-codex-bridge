@@ -125,7 +125,7 @@
 		{/if}
 
 		<div class="rounded-xl border border-slate-200 bg-white p-4">
-			<MarkdownRenderer content={finalParsed.body || consensus.finalSolution?.logs || '(No output recorded)'} />
+			<MarkdownRenderer content={consensus.finalSolution?.answer || finalParsed.body || consensus.finalSolution?.logs || '(No output recorded)'} />
 		</div>
 
 		<DiffViewer
@@ -160,7 +160,7 @@
 					{#if parsed.thoughts}
 						<ChainOfThought thoughts={parsed.thoughts} defaultExpanded={false} />
 					{/if}
-					<MarkdownRenderer content={parsed.body || entry.result?.logs || '(No output recorded)'} />
+					<MarkdownRenderer content={entry.result?.answer || parsed.body || entry.result?.logs || '(No output recorded)'} />
 				</div>
 
 				{#if entry.result?.diff}

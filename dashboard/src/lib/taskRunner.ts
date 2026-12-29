@@ -2340,6 +2340,7 @@ ${mandate}`;
 			branch: consensusBranch,
 			status,
 			diff: finalSolution.diff,
+			answer: finalSolution.answer || extractThoughtAndBody(finalSolution.logs || '').body || undefined,
 			logs: [
 				`=== CONSENSUS FINAL HARMONIZATION ===\n${finalSolution.logs}`,
 				'=== PEER REVIEWS ===',

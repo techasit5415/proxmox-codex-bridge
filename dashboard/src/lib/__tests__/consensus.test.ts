@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import { selectConsensusModels, runConsensusRounds, extractHttpStatus } from '../runner/consensus';
+import { extractThoughtAndBody } from '../utils';
 import type { AIModelConfig, TaskResult } from '../types';
 
 function makeModel(overrides: Partial<AIModelConfig>): AIModelConfig {
@@ -96,5 +97,24 @@ describe('Dynamic Multi-Agent Consensus (runner/consensus.ts)', () => {
 		);
 		expect(proposals[0].state).toBe('SUCCESS');
 		expect(reviews[0].state).toBe('SKIPPED');
+	});
+
+	it('strips consensus section dumps and moves [codex:cmd] traces into thoughts', () => {
+		const raw = [
+			'=== CONSENSUS FINAL HARMONIZATION ===',
+			'## ✅ Consensus Summary',
+			'แก้ไขเรียบร้อยแล้ว',
+			'',
+			'[codex:cmd] /bin/bash -lc "git status" => clean',
+			'',
+			'=== PEER REVIEW: DEEPSEEK ON CODEX ===',
+			'Review text here'
+		].join('\n');
+
+		const parsed = extractThoughtAndBody(raw);
+		expect(parsed.body).toBe('## ✅ Consensus Summary\nแก้ไขเรียบร้อยแล้ว');
+		expect(parsed.thoughts).toContain('[codex:cmd]');
+		expect(parsed.body).not.toContain('PEER REVIEW');
+		expect(parsed.body).not.toContain('[codex:cmd]');
 	});
 });

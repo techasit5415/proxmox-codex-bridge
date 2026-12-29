@@ -182,5 +182,29 @@ export function extractThoughtAndBody(raw: string): { thoughts: string; body: st
 		};
 	}
 
-	return { thoughts: '', body: raw.replace(/\r?\ntokens used\r?\n[\d,.\s]+$/i, '').trim() };
+	// 3. Separate inline [codex:cmd] trace lines and consensus history dump markers from the clean answer body
+	let cleanedRaw = raw.replace(/\r?\ntokens used\r?\n[\d,.\s]+$/i, '').trim();
+	const extraThoughts: string[] = [];
+
+	if (cleanedRaw.includes('=== CONSENSUS FINAL HARMONIZATION ===')) {
+		cleanedRaw = cleanedRaw.replace(/^=== CONSENSUS FINAL HARMONIZATION ===\s*\r?\n?/i, '').trim();
+		const sectionSplit = cleanedRaw.split(/\r?\n\s*===\s*(?:PEER REVIEW:|PEER REVIEWS\s*===|INITIAL\s+.*?PROPOSAL\s*===|PROPOSALS\s*===)/i);
+		if (sectionSplit.length > 1) {
+			cleanedRaw = sectionSplit[0].trim();
+		}
+	}
+
+	if (cleanedRaw.includes('[codex:cmd]')) {
+		const cmdIdx = cleanedRaw.indexOf('\n[codex:cmd]');
+		if (cmdIdx !== -1) {
+			const before = cleanedRaw.slice(0, cmdIdx).trim();
+			const after = cleanedRaw.slice(cmdIdx + 1).trim();
+			if (before) {
+				cleanedRaw = before;
+				extraThoughts.push(after);
+			}
+		}
+	}
+
+	return { thoughts: extraThoughts.join('\n\n'), body: cleanedRaw };
 }
