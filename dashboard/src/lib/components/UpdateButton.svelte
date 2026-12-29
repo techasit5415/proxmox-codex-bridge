@@ -15,7 +15,7 @@
 		checkError?: string;
 	}
 
-	const appVersion = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '2.6.1';
+	const appVersion = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '2.7.0';
 
 	let open = $state(false);
 	let checking = $state(false);
