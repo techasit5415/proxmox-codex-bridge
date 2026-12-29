@@ -20,7 +20,7 @@
 
 		{#each sessionThread.slice(0, -1) as turn, idx (turn.id)}
 			{@const turnParsed = extractThoughtAndBody(turn.logs || '')}
-			<div class="space-y-2 animate-float-in">
+			<div id={`turn-checkpoint-${idx + 1}`} class="space-y-2 scroll-mt-4 animate-float-in">
 				<!-- User Message Bubble -->
 				<div class="flex justify-end">
 					<div class="max-w-[85%] rounded-2xl rounded-tr-sm bg-indigo-50 border border-indigo-100 px-4 py-2.5 text-[14.5px] text-slate-900 whitespace-pre-wrap">
@@ -55,7 +55,7 @@
 		{/each}
 
 		{#if sessionThread.at(-1)?.prompt}
-			<div class="flex justify-end pt-1">
+			<div id={`turn-checkpoint-${sessionThread.length}`} class="flex justify-end pt-1 scroll-mt-4">
 				<div class="max-w-[85%] rounded-2xl rounded-tr-sm bg-indigo-600 text-white px-4 py-2.5 text-[14.5px] whitespace-pre-wrap shadow-xs">
 					<div class="text-[10px] font-mono text-indigo-200 mb-0.5">Turn {sessionThread.length} · You</div>
 					{sessionThread.at(-1)?.prompt}

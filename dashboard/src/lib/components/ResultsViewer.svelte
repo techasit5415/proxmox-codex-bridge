@@ -41,6 +41,7 @@
 	import EmptyStarterView from './EmptyStarterView.svelte';
 	import TestEvidenceView from './TestEvidenceView.svelte';
 	import SidePreviewPanel, { type PreviewFileEntry } from './SidePreviewPanel.svelte';
+	import TurnCheckpoints from './TurnCheckpoints.svelte';
 
 	interface Props {
 		singleResult: TaskResult | null;
@@ -151,7 +152,6 @@
 	let selectedPreviewPath = $state<string>('');
 	let showSidePreview = $state<boolean>(false);
 	let dismissedPreviewWs = $state<string>('');
-	let wasExecuting = false;
 
 	async function loadPreviewFiles(ws: string) {
 		if (!ws || ws === 'all' || ws === 'auto-temp') {
@@ -173,43 +173,33 @@
 				showSidePreview = false;
 				return;
 			}
-			const hasHtml = list.some((f) => f.isHtml);
 			if (!selectedPreviewPath || !list.some((f) => f.path === selectedPreviewPath)) {
 				const preferred = list.find((f) => f.isHtml && f.name.toLowerCase() === 'index.html')
-					|| list.find((f) => f.isHtml)
 					|| list[0];
 				selectedPreviewPath = preferred.path;
-			}
-			if (hasHtml && dismissedPreviewWs !== ws) {
-				showSidePreview = true;
 			}
 		} catch {}
 	}
 
 	function toggleSidePreview() {
-		if (showSidePreview) {
-			showSidePreview = false;
-			dismissedPreviewWs = resolvedWorkspace;
-		} else {
-			showSidePreview = true;
-			dismissedPreviewWs = '';
-		}
+		showSidePreview = !showSidePreview;
 	}
 
 	$effect(() => {
 		const ws = resolvedWorkspace;
-		const running = isExecuting;
 		if (ws) {
-			if (wasExecuting && !running) {
-				dismissedPreviewWs = '';
+			if (ws !== dismissedPreviewWs) {
+				showSidePreview = false;
+				selectedPreviewPath = '';
+				dismissedPreviewWs = ws;
 			}
 			loadPreviewFiles(ws);
 		} else {
 			previewFiles = [];
 			selectedPreviewPath = '';
 			showSidePreview = false;
+			dismissedPreviewWs = '';
 		}
-		wasExecuting = running;
 	});
 
 	function scrollToBottom(smooth = true) {
@@ -224,6 +214,13 @@
 		if (!scrollBodyEl) return;
 		const distFromBottom = scrollBodyEl.scrollHeight - scrollBodyEl.scrollTop - scrollBodyEl.clientHeight;
 		showScrollToBottom = distFromBottom > 180;
+	}
+
+	function jumpToTurn(turnNumber: number) {
+		const el = scrollBodyEl?.querySelector(`#turn-checkpoint-${turnNumber}`) as HTMLElement | null;
+		if (el) {
+			el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+		}
 	}
 
 	$effect(() => {
@@ -751,10 +748,7 @@
 							files={previewFiles}
 							selectedPath={selectedPreviewPath}
 							onSelectPath={(p) => (selectedPreviewPath = p)}
-							onClose={() => {
-								showSidePreview = false;
-								dismissedPreviewWs = resolvedWorkspace;
-							}}
+							onClose={() => (showSidePreview = false)}
 							onRefreshList={() => loadPreviewFiles(resolvedWorkspace)}
 						/>
 					</div>
@@ -813,6 +807,10 @@
 			{/if}
 		{/if}
 	</div>
+
+	{#if activeTab === 'thoughts' && !showSplitPreview && sessionThread.length > 1}
+		<TurnCheckpoints {sessionThread} onJump={jumpToTurn} />
+	{/if}
 
 	{#if showScrollToBottom && activeTab === 'thoughts'}
 		<button
