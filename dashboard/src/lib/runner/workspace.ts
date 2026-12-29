@@ -68,7 +68,7 @@ export function resolveSafeWorkspace(workspaceName: string, baseDir = WORKSPACES
  */
 export function getSanitizedEnv(): NodeJS.ProcessEnv {
 	const allowedKeys = [
-		'PATH', 'HOME', 'USER', 'LANG', 'LC_ALL', 'TERM', 'SHELL', 'TMPDIR',
+		'PATH', 'HOME', 'USER', 'TERM', 'SHELL', 'TMPDIR',
 		'NODE_PATH', 'PYTHONPATH'
 	];
 	const safeEnv: NodeJS.ProcessEnv = {

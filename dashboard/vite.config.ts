@@ -20,10 +20,7 @@ export default defineConfig({
 				runes: ({ filename }) =>
 					filename.split(/[/\\]/).includes('node_modules') ? undefined : true
 			},
-			adapter: adapter(),
-			csrf: {
-				trustedOrigins: ['*']
-			}
+			adapter: adapter()
 		})
 	]
 });

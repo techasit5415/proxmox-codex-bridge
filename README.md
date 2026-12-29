@@ -18,7 +18,7 @@
 > 1. AI Agents และ Test Runner มีความสามารถในการแก้ไขไฟล์และรันคำสั่งภายใต้สิทธิ์ของ Service User บนเซิร์ฟเวอร์
 > 2. แนะนำให้รันระบบบน **Unprivileged Proxmox LXC Container (`unprivileged: 1`)** เสมอ เพื่อจำกัดสิทธิ์ไม่ให้กระทบ Proxmox Host
 > 3. Git Worktrees ช่วยแยกชุดไฟล์ทดลอง แต่ไม่ใช่ Security Sandbox สำหรับโค้ดที่ไม่น่าไว้วางใจ
-> 4. การเปิดใช้งาน API ในเครือข่าย ควรตั้งค่า `BRIDGE_API_KEY` เพื่อบังคับตรวจสิทธิ์ Bearer Token ทุกครั้ง
+> 4. ต้องตั้งค่า `BRIDGE_API_KEY` ทั้งฝั่งเซิร์ฟเวอร์และไคลเอนต์ รวมถึง Discord Bot และ PC Agent
 
 ---
 
@@ -368,13 +368,13 @@ npm run build
 ```bash
 cat << 'EOF' > /opt/agent-bridge/.env
 PORT=3000
-HOST=0.0.0.0
+HOST=127.0.0.1
 NODE_ENV=production
 REDIS_HOST=127.0.0.1
 REDIS_PORT=6379
 WORKSPACES_DIR=/opt/agent-bridge/workspaces
 KMITL_TOKEN=ใส่_token_ของ_cskmitl_ที่นี่
-# BRIDGE_API_KEY=ใส่_secret_key_หากต้องการบังคับ_auth
+BRIDGE_API_KEY=
 EOF
 
 # กำหนดสิทธิ์เข้มงวด เฉพาะ root เท่านั้นที่อ่านได้
@@ -408,13 +408,13 @@ codex login status  # ตรวจสอบสถานะว่าแสดง 
 | ตัวแปร Environment | ค่าเริ่มต้น | ความจำเป็น | คำอธิบาย |
 |---|---|---|---|
 | `PORT` | `3000` | ตัวเลือก | พอร์ตที่ Web Dashboard ให้บริการ |
-| `HOST` | `0.0.0.0` | ตัวเลือก | ไอพีที่รับการเชื่อมต่อ (`0.0.0.0` สำหรับทุกอินเทอร์เฟซ) |
+| `HOST` | `127.0.0.1` | ตัวเลือก | ไอพีที่รับการเชื่อมต่อ (`0.0.0.0` สำหรับทุกอินเทอร์เฟซ) |
 | `NODE_ENV` | `production` | จำเป็น | โหมดการทำงานของ Node.js |
 | `REDIS_HOST` | `127.0.0.1` | จำเป็น | ที่อยู่ของ Redis Server |
 | `REDIS_PORT` | `6379` | จำเป็น | พอร์ตของ Redis Server |
 | `WORKSPACES_DIR` | `/opt/agent-bridge/workspaces` | จำเป็น | ไดเรกทอรีรากสำหรับเก็บไฟล์โค้ดของงานทั้งหมด |
 | `KMITL_TOKEN` | - | จำเป็น | Bearer Token สำหรับเข้าถึง CS KMITL AI GPU Cluster |
-| `BRIDGE_API_KEY` | *(ว่าง)* | ตัวเลือก | รหัสผ่านลับสำหรับครอบสิทธิ์ API (Bearer Authentication) |
+| `BRIDGE_API_KEY` | *(ว่าง)* | จำเป็น | หากไม่ตั้งค่า Dashboard และ API จะตอบ 503 |
 
 > [!NOTE]
 > ไฟล์ `ecosystem.config.cjs` จะอ่านไฟล์ `.env` เข้าหน่วยความจำของ PM2 ตอนเริ่มต้น Service โดยตรง หากมีการแก้ไขไฟล์ `.env` ให้สั่ง `pm2 restart proxmox-codex-bridge --update-env` เสมอ
@@ -439,7 +439,12 @@ codex login status  # ตรวจสอบสถานะว่าแสดง 
    ```
 
 ### 8.2 วิธีเปลี่ยนหรือตั้งค่า `BRIDGE_API_KEY` (API Authentication)
-1. แก้ไขไฟล์ `/opt/agent-bridge/.env`:
+
+สร้างคีย์ด้วย `openssl rand -hex 32` และใส่ใน .env ของ PM2 โดยไม่ใส่เครื่องหมายคำพูด เบราว์เซอร์ใช้ HTTP Basic ชื่อผู้ใช้ `bridge` และรหัสผ่านเป็นคีย์เดียวกัน ส่วน API ใช้ Bearer ตามเดิม
+เมื่อเข้าจากเครื่องอื่น ให้ใช้ HTTPS ผ่าน VPN หรือ reverse proxy ที่ส่งต่อ Authorization และตั้ง `ORIGIN=https://bridge.example.com` ตาม URL จริง ตรวจ HOST ใน .env เดิมด้วย เพราะค่านี้เขียนทับค่าเริ่มต้นของ PM2
+
+ก่อนเพิ่มหรือเปลี่ยนคีย์ ให้สำรองฐานข้อมูลและ bridge-master.key หากไม่ได้ตั้ง BRIDGE_SECRET_KEY หรือ PC_AGENT_TOKEN ระบบอาจเปลี่ยนกุญแจเข้ารหัสตาม BRIDGE_API_KEY ทำให้อ่านข้อมูลลับเดิมไม่ได้ ควรวางแผนย้ายข้อมูลลับก่อนเปลี่ยนค่า
+
    ```ini
    BRIDGE_API_KEY=รหัสผ่านลับใหม่ที่คุณต้องการ
    ```
@@ -487,7 +492,7 @@ python scripts/ask_models.py [MODE] [--workspace NAME] [--sync] "<PROMPT หร�
 ## 10. 📡 สัญญาการทำงานของ API และ SSE Streaming (API Specification)
 
 ### 10.1 ส่งคำสั่งสร้างงาน (`POST /api/task`)
-- **Headers:** `Content-Type: application/json` และ `Authorization: Bearer <BRIDGE_API_KEY>` (หากเปิด Auth)
+- **Headers:** `Content-Type: application/json` และ `Authorization: Bearer <BRIDGE_API_KEY>`
 - **Request Body:**
   ```json
   {

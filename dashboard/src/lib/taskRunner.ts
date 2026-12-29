@@ -6,6 +6,7 @@ import { saveTaskToHistory, getThreadChain } from './history';
 import { detectTaskType, extractThoughtAndBody } from './types';
 import type { AIModelConfig, ConsensusEntry, TaskResult, TestEvidence, TaskJobData, TaskAttachmentMeta, TokenUsage } from './types';
 import { runConsensusRounds, describeEntry } from './runner/consensus';
+import { getSanitizedEnv } from './runner/workspace';
 import { getModels, resolveModelApiKey } from './models';
 import { parseOpenAICompatibleResponse } from './openaiCompat';
 import { envConfig } from './env';
@@ -107,27 +108,7 @@ export function resolveSafeWorkspace(workspaceName: string): string {
 	return target;
 }
 
-/**
- * Generates a sanitized environment object for child processes (Codex CLI, tests, git).
- * Prevents leaking host secrets, BRIDGE_API_KEY, SSH keys/agents, and API tokens to untrusted code.
- */
-export function getSanitizedEnv(): NodeJS.ProcessEnv {
-	// Strict allowlist: excludes SSH_AUTH_SOCK and CODEX_CONFIG_DIR
-	const allowedKeys = [
-		'PATH', 'HOME', 'USER', 'LANG', 'LC_ALL', 'TERM', 'SHELL', 'TMPDIR',
-		'NODE_PATH', 'PYTHONPATH'
-	];
-	const safeEnv: NodeJS.ProcessEnv = {
-		LANG: 'C.UTF-8',
-		LC_ALL: 'C.UTF-8'
-	};
-	for (const key of allowedKeys) {
-		if (process.env[key] !== undefined) {
-			safeEnv[key] = process.env[key];
-		}
-	}
-	return safeEnv;
-}
+export { getSanitizedEnv };
 
 const MAX_OUTPUT_BYTES = 10 * 1024 * 1024; // 10MB memory buffer limit
 

@@ -34,7 +34,7 @@ models:
 ### Cline / Roo Code / Cursor (Custom OpenAI)
 - **API Provider:** OpenAI Compatible
 - **Base URL:** `http://192.168.5.159:3000/v1`
-- **API Key:** Your `BRIDGE_API_KEY` (or `dummy` if auth is disabled on LAN)
+- **API Key:** Your `BRIDGE_API_KEY`
 - **Model ID:** `proxmox-deepseek-coder` (or `proxmox-codex`, `proxmox-consensus`)
 
 ---
