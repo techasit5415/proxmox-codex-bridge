@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { selectConsensusModels, runConsensusRounds, extractHttpStatus } from '../runner/consensus';
+import { selectConsensusModels, runConsensusRounds, extractHttpStatus, formatErrorWithCause } from '../runner/consensus';
 import { extractThoughtAndBody } from '../utils';
 import type { AIModelConfig, TaskResult } from '../types';
 
@@ -116,5 +116,12 @@ describe('Dynamic Multi-Agent Consensus (runner/consensus.ts)', () => {
 		expect(parsed.thoughts).toContain('[codex:cmd]');
 		expect(parsed.body).not.toContain('PEER REVIEW');
 		expect(parsed.body).not.toContain('[codex:cmd]');
+	});
+
+	it('includes nested err.cause details when fetch fails', () => {
+		const err = new TypeError('fetch failed', {
+			cause: Object.assign(new Error('socket hang up'), { code: 'ECONNRESET' })
+		});
+		expect(formatErrorWithCause(err)).toBe('fetch failed → [ECONNRESET] socket hang up');
 	});
 });

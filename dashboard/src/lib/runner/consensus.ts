@@ -27,8 +27,24 @@ export function extractHttpStatus(err: unknown): number | undefined {
 	return code >= 400 && code <= 599 ? code : undefined;
 }
 
+export function formatErrorWithCause(err: unknown): string {
+	if (!(err instanceof Error)) return String(err || 'Unknown error');
+	const parts: string[] = [err.message || err.name || 'Error'];
+	let current: any = (err as any).cause;
+	let depth = 0;
+	while (current && depth < 3) {
+		const code = current.code ? `[${current.code}] ` : '';
+		const msg = current.message || (typeof current === 'string' ? current : '');
+		const detail = `${code}${msg}`.trim();
+		if (detail && !parts.includes(detail)) parts.push(detail);
+		current = current.cause;
+		depth += 1;
+	}
+	return parts.join(' → ');
+}
+
 export function classifyConsensusError(err: unknown): { state: 'FAILED' | 'TIMED_OUT'; httpStatus?: number; message: string } {
-	const message = err instanceof Error ? err.message : String(err || 'Unknown error');
+	const message = formatErrorWithCause(err);
 	const name = err instanceof Error ? err.name : '';
 	const isTimeout =
 		name === 'TimeoutError' ||
