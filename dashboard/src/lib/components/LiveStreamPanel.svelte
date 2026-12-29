@@ -3,12 +3,19 @@
 	import { cubicOut } from 'svelte/easing';
 	import { Square, Sparkles, Brain, Terminal, Clock } from 'lucide-svelte';
 
+	interface AgentStreamState {
+		thinking: string;
+		content: string;
+		lastAt: number;
+	}
+
 	interface Props {
 		taskId: string | null;
 		stage: string;
 		provider: string;
 		thinkingStream: string;
 		contentStream: string;
+		agentStreams?: Record<string, AgentStreamState>;
 		startedAt: number | null;
 		isCancelling?: boolean;
 		onCancel?: () => void;
@@ -20,6 +27,7 @@
 		provider,
 		thinkingStream,
 		contentStream,
+		agentStreams = {},
 		startedAt,
 		isCancelling = false,
 		onCancel
@@ -27,8 +35,41 @@
 
 	let now = $state(Date.now());
 	let showThinking = $state(true);
+	let selectedAgent = $state<string>('all');
 	let thinkingBoxEl = $state<HTMLDivElement | null>(null);
 	let contentBoxEl = $state<HTMLPreElement | null>(null);
+	let stickThinking = $state(true);
+	let stickContent = $state(true);
+
+	let agentIds = $derived(Object.keys(agentStreams));
+	let visibleThinking = $derived(
+		selectedAgent !== 'all' && agentStreams[selectedAgent]
+			? agentStreams[selectedAgent].thinking
+			: thinkingStream
+	);
+	let visibleContent = $derived(
+		selectedAgent !== 'all' && agentStreams[selectedAgent]
+			? agentStreams[selectedAgent].content
+			: contentStream
+	);
+
+	function formatAgentLabel(id: string): string {
+		const lower = id.toLowerCase();
+		if (lower === 'codex') return 'Codex';
+		if (lower.includes('deepseek')) return 'DeepSeek';
+		if (lower.includes('minimax')) return 'MiniMax';
+		return id.split(/[:/]/).pop() || id;
+	}
+
+	function handleThinkingScroll() {
+		if (!thinkingBoxEl) return;
+		stickThinking = thinkingBoxEl.scrollHeight - thinkingBoxEl.scrollTop - thinkingBoxEl.clientHeight < 48;
+	}
+
+	function handleContentScroll() {
+		if (!contentBoxEl) return;
+		stickContent = contentBoxEl.scrollHeight - contentBoxEl.scrollTop - contentBoxEl.clientHeight < 48;
+	}
 
 	$effect(() => {
 		const timer = setInterval(() => {
@@ -38,13 +79,13 @@
 	});
 
 	$effect(() => {
-		if (thinkingStream && thinkingBoxEl) {
+		if (visibleThinking && thinkingBoxEl && stickThinking) {
 			thinkingBoxEl.scrollTop = thinkingBoxEl.scrollHeight;
 		}
 	});
 
 	$effect(() => {
-		if (contentStream && contentBoxEl) {
+		if (visibleContent && contentBoxEl && stickContent) {
 			contentBoxEl.scrollTop = contentBoxEl.scrollHeight;
 		}
 	});
@@ -96,8 +137,34 @@
 		</div>
 	</div>
 
-	<div class="p-4 space-y-3 max-h-[340px] overflow-y-auto bg-white">
-		{#if thinkingStream}
+	<div class="p-4 space-y-3 bg-white">
+		{#if agentIds.length > 1}
+			<div class="flex items-center gap-1.5 flex-wrap pb-2 border-b border-slate-100">
+				<button
+					type="button"
+					onclick={() => (selectedAgent = 'all')}
+					class="px-2.5 py-1 rounded-lg text-[11px] font-medium border transition-colors cursor-pointer {selectedAgent === 'all' ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'}"
+				>
+					All ({agentIds.length})
+				</button>
+				{#each agentIds as id (id)}
+					{@const s = agentStreams[id]}
+					{@const isRecent = now - (s?.lastAt || 0) < 4000}
+					{@const totalChars = (s?.thinking.length || 0) + (s?.content.length || 0)}
+					<button
+						type="button"
+						onclick={() => (selectedAgent = id)}
+						class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-medium border transition-colors cursor-pointer {selectedAgent === id ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'}"
+					>
+						<span class="size-1.5 rounded-full {isRecent ? 'bg-emerald-500' : 'bg-slate-300'}"></span>
+						<span>{formatAgentLabel(id)}</span>
+						<span class="font-mono text-[10px] opacity-70">{totalChars.toLocaleString()}</span>
+					</button>
+				{/each}
+			</div>
+		{/if}
+
+		{#if visibleThinking}
 			<div class="rounded-xl border border-violet-200/80 bg-violet-50/50 overflow-hidden">
 				<button
 					type="button"
@@ -106,34 +173,36 @@
 				>
 					<span class="flex items-center gap-1.5 font-medium">
 						<Brain class="size-3.5 text-violet-600" />
-						Live Reasoning ({thinkingStream.length.toLocaleString()} chars)
+						Live Reasoning ({visibleThinking.length.toLocaleString()} chars)
 					</span>
 					<span class="text-[11px] text-violet-600">{showThinking ? 'Hide' : 'Show'}</span>
 				</button>
 				{#if showThinking}
 					<div
 						bind:this={thinkingBoxEl}
+						onscroll={handleThinkingScroll}
 						transition:slide={{ duration: 160 }}
-						class="px-3.5 pb-3 text-[13px] font-mono text-violet-950/85 whitespace-pre-wrap leading-relaxed max-h-56 overflow-y-auto"
+						class="px-3.5 pb-3 text-[13px] font-mono text-violet-950/85 whitespace-pre-wrap leading-relaxed max-h-64 overflow-y-auto overscroll-contain"
 					>
-						{thinkingStream.slice(-3600)}<span class="inline-block w-1.5 h-3.5 bg-violet-500 align-middle ml-0.5 animate-cursor-blink"></span>
+						{visibleThinking.slice(-3600)}<span class="inline-block w-1.5 h-3.5 bg-violet-500 align-middle ml-0.5 animate-cursor-blink"></span>
 					</div>
 				{/if}
 			</div>
 		{/if}
 
-		{#if contentStream}
+		{#if visibleContent}
 			<div class="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5">
 				<div class="flex items-center gap-1.5 text-[10px] uppercase tracking-wider text-emerald-700 mb-1.5 font-semibold">
 					<Terminal class="size-3" />
-					<span>Live Output</span>
+					<span>Live Output{selectedAgent !== 'all' ? ` · ${formatAgentLabel(selectedAgent)}` : ''}</span>
 				</div>
 				<pre
 					bind:this={contentBoxEl}
-					class="text-[13.5px] font-mono text-slate-800 whitespace-pre-wrap leading-relaxed break-words max-h-64 overflow-y-auto"
-				>{contentStream.slice(-4000)}<span class="inline-block w-1.5 h-3.5 bg-emerald-600 align-middle ml-0.5 animate-cursor-blink"></span></pre>
+					onscroll={handleContentScroll}
+					class="text-[13.5px] font-mono text-slate-800 whitespace-pre-wrap leading-relaxed break-words max-h-72 overflow-y-auto overscroll-contain"
+				>{visibleContent.slice(-4000)}<span class="inline-block w-1.5 h-3.5 bg-emerald-600 align-middle ml-0.5 animate-cursor-blink"></span></pre>
 			</div>
-		{:else if !thinkingStream}
+		{:else if !visibleThinking}
 			<div class="space-y-2.5 py-2">
 				<div class="h-3.5 w-3/4 rounded-md animate-shimmer"></div>
 				<div class="h-3.5 w-1/2 rounded-md animate-shimmer"></div>

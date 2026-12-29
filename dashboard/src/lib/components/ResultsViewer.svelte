@@ -65,6 +65,7 @@
 		models?: AIModelConfig[];
 		thinkingStream?: string;
 		contentStream?: string;
+		agentStreams?: Record<string, { thinking: string; content: string; lastAt: number }>;
 		liveStartedAt?: number | null;
 		isCancelling?: boolean;
 		onCancelLive?: () => void;
@@ -98,6 +99,7 @@
 		models = [],
 		thinkingStream = '',
 		contentStream = '',
+		agentStreams = {},
 		liveStartedAt = null,
 		isCancelling = false,
 		onCancelLive,
@@ -733,6 +735,7 @@
 								provider={liveProvider}
 								{thinkingStream}
 								{contentStream}
+								{agentStreams}
 								startedAt={liveStartedAt}
 								{isCancelling}
 								onCancel={onCancelLive}

@@ -56,6 +56,7 @@
 	let isCancelling = $state<boolean>(false);
 	let thinkingStream = $state<string>('');
 	let contentStream = $state<string>('');
+	let agentStreams = $state<Record<string, { thinking: string; content: string; lastAt: number }>>({});
 	let followUpParent = $state<{ id: string; prompt: string } | null>(null);
 	let sessionThread = $state<TaskRecord[]>([]);
 	let serverSearchQuery = $state<string>('');
@@ -261,9 +262,27 @@
 	}
 
 	async function selectHistoryTask(item: TaskRecord) {
+		// Detach any live background job stream so it doesn't bleed into the selected history chat
+		if (currentEventSource) {
+			currentEventSource.close();
+			currentEventSource = null;
+		}
+		isExecuting = false;
+		isCancelling = false;
+		activeTaskId = null;
+		thinkingStream = '';
+		contentStream = '';
+		agentStreams = {};
+		followUpParent = null;
 		selectedTaskId = item.id;
 		prompt = item.prompt || '';
 		branch = item.branch || '';
+		if (typeof window !== 'undefined') {
+			const nextUrl = `/?task=${encodeURIComponent(item.id)}`;
+			if (`${window.location.pathname}${window.location.search}` !== nextUrl) {
+				window.history.replaceState(window.history.state, '', nextUrl);
+			}
+		}
 		
 		if (item.workspace && workspaces.includes(item.workspace) && !item.workspace.startsWith('temp-')) {
 			fetchWorkspaceDetails(item.workspace);
@@ -340,10 +359,17 @@
 		terminalLogs = '';
 		taskBadge = 'Ready';
 		taskBadgeType = 'idle';
+		if (typeof window !== 'undefined' && window.location.search.includes('task=')) {
+			window.history.replaceState(window.history.state, '', '/');
+		}
 		fetchStatus();
 	}
 
-	function attachLiveJobStream(taskId: string, initialBadge = 'Queued in Redis Job Queue...') {
+	function attachLiveJobStream(
+		taskId: string,
+		initialBadge = 'Queued in Redis Job Queue...',
+		initialStartedAt?: number
+	) {
 		if (currentEventSource) {
 			currentEventSource.close();
 			currentEventSource = null;
@@ -351,9 +377,13 @@
 		isExecuting = true;
 		isCancelling = false;
 		activeTaskId = taskId;
-		activeStartedAt = Date.now();
+		activeStartedAt =
+			typeof initialStartedAt === 'number' && Number.isFinite(initialStartedAt) && initialStartedAt > 0
+				? initialStartedAt
+				: Date.now();
 		thinkingStream = '';
 		contentStream = '';
+		agentStreams = {};
 		taskBadge = initialBadge;
 		taskBadgeType = 'running';
 
@@ -370,10 +400,21 @@
 					taskBadge = event.stage;
 					fetchStatus();
 				} else if (event.type === 'token') {
+					const chunk = event.chunk || '';
+					const agentKey = String(event.provider || provider || 'agent');
+					const prev = agentStreams[agentKey] || { thinking: '', content: '', lastAt: 0 };
 					if (event.channel === 'thinking') {
-						thinkingStream += event.chunk || '';
+						thinkingStream += chunk;
+						agentStreams = {
+							...agentStreams,
+							[agentKey]: { thinking: prev.thinking + chunk, content: prev.content, lastAt: Date.now() }
+						};
 					} else {
-						contentStream += event.chunk || '';
+						contentStream += chunk;
+						agentStreams = {
+							...agentStreams,
+							[agentKey]: { thinking: prev.thinking, content: prev.content + chunk, lastAt: Date.now() }
+						};
 					}
 				} else if (event.type === 'done') {
 					eventSource.close();
@@ -387,6 +428,9 @@
 					const result = event.result || {};
 					if (result.id) {
 						selectedTaskId = result.id;
+						if (typeof window !== 'undefined') {
+							window.history.replaceState(window.history.state, '', `/?task=${encodeURIComponent(result.id)}`);
+						}
 						try {
 							const tr = await fetch(`/api/history?id=${encodeURIComponent(result.id)}`);
 							if (tr.ok) {
@@ -485,14 +529,24 @@
 
 	function handleWatchJob(job: TaskJobData) {
 		selectedTaskId = null;
+		followUpParent = null;
+		sessionThread = [];
+		singleResult = null;
+		dualCodex = null;
+		dualDeepSeek = null;
+		consensusResult = null;
+		terminalLogs = '';
 		prompt = job.prompt || '';
+		if (typeof window !== 'undefined') {
+			window.history.replaceState(window.history.state, '', `/?task=${encodeURIComponent(job.id)}`);
+		}
 		const p = (job.provider || '').toLowerCase();
 		if (p.includes('consensus')) provider = 'consensus';
 		else if (p === 'both' || p.includes('dual')) provider = 'both';
 		else if (p.includes('deepseek')) provider = 'deepseek';
 		else provider = 'codex';
 
-		attachLiveJobStream(job.id, job.stage || 'กำลังประมวลผลบน Proxmox...');
+		attachLiveJobStream(job.id, job.stage || 'กำลังประมวลผลบน Proxmox...', job.startedAt || job.createdAt);
 	}
 
 	async function handleCancelQueueJob(taskId: string) {
@@ -588,7 +642,13 @@
 		const parentId = safeExplicitParent || followUpParent?.id;
 		if (!parentId) {
 			selectedTaskId = null;
+			followUpParent = null;
 			sessionThread = [];
+			singleResult = null;
+			dualCodex = null;
+			dualDeepSeek = null;
+			consensusResult = null;
+			terminalLogs = '';
 		}
 		taskBadge = provider === 'consensus'
 			? 'Running Multi-Agent Consensus Loop...'
@@ -784,6 +844,21 @@
 			history = data.history;
 		}
 
+		const initialTaskId = new URLSearchParams(window.location.search).get('task');
+		if (initialTaskId) {
+			const matched = history.find((h) => h.id === initialTaskId);
+			if (matched) {
+				selectHistoryTask(matched);
+			} else {
+				fetch(`/api/history?id=${encodeURIComponent(initialTaskId)}`)
+					.then((r) => (r.ok ? r.json() : null))
+					.then((d) => {
+						if (d?.task) selectHistoryTask(d.task);
+					})
+					.catch(() => {});
+			}
+		}
+
 		fetchStatus();
 		fetchWorkspaces();
 		fetchModels();
@@ -872,7 +947,7 @@
 					onClear={() => (followUpParent = null)}
 				/>
 			{/if}
-			{#if !(singleResult || dualCodex || consensusResult)}
+			{#if !(isExecuting || singleResult || dualCodex || consensusResult)}
 				<TaskInput 
 					bind:prompt 
 					bind:branch 
@@ -951,6 +1026,7 @@
 				{models}
 				{thinkingStream}
 				{contentStream}
+				{agentStreams}
 				liveStartedAt={activeStartedAt}
 				{isCancelling}
 				onCancelLive={() => activeTaskId && handleCancelQueueJob(activeTaskId)}

@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
@@ -63,10 +63,15 @@ describe('Workspace Security & Environment Hygiene', () => {
 		expect(() => resolveSafeWorkspace('', base)).toThrow(/required|Invalid/);
 	});
 
-	it('filters secrets and pins UTF-8 despite host locale overrides', ({ onTestFinished }) => {
-		onTestFinished(() => { vi.unstubAllEnvs(); });
+	afterEach(() => vi.unstubAllEnvs());
+
+	it.each(['C', 'POSIX'])('keeps child processes on UTF-8 when the host uses the %s locale', (locale) => {
 		vi.stubEnv('LANG', 'C');
-		vi.stubEnv('LC_ALL', 'POSIX');
+		vi.stubEnv('LC_ALL', locale);
+		expect(getSanitizedEnv()).toMatchObject({ LANG: 'C.UTF-8', LC_ALL: 'C.UTF-8' });
+	});
+
+	it('strips host secrets from getSanitizedEnv()', () => {
 		vi.stubEnv('BRIDGE_API_KEY', 'super-secret-bridge-key');
 		vi.stubEnv('DISCORD_WEBHOOK_URL', 'https://discord.com/api/webhooks/123/secret');
 		vi.stubEnv('KMITL_TOKEN', 'secret-kmitl-token');
@@ -75,8 +80,6 @@ describe('Workspace Security & Environment Hygiene', () => {
 		expect(env.BRIDGE_API_KEY).toBeUndefined();
 		expect(env.DISCORD_WEBHOOK_URL).toBeUndefined();
 		expect(env.KMITL_TOKEN).toBeUndefined();
-		expect(env.LC_ALL).toBe('C.UTF-8');
-		expect(env.LANG).toBe('C.UTF-8');
 	});
 
 	it('slugifies Thai and English prompts cleanly', () => {
