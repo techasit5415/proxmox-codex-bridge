@@ -424,7 +424,23 @@
 				</div>
 			</div>
 		{:else}
-			{#if filteredActiveJobs.length === 0}
+			{#if isLoading && filteredActiveJobs.length === 0}
+				<div class="flex flex-col gap-2 py-1" aria-label="Loading history">
+					{#each [0, 1, 2, 3] as idx (idx)}
+						<div class="p-2.5 rounded-xl border border-slate-200/70 bg-white flex flex-col gap-2">
+							<div class="flex items-center justify-between gap-2">
+								<span class="h-3.5 w-16 rounded bg-slate-200"></span>
+								<span class="h-3 w-10 rounded bg-slate-100"></span>
+							</div>
+							<span class="h-3.5 rounded bg-slate-200 {idx % 2 === 0 ? 'w-11/12' : 'w-3/4'}"></span>
+							<div class="flex items-center justify-between gap-2">
+								<span class="h-2.5 w-20 rounded bg-slate-100"></span>
+								<span class="h-2.5 w-12 rounded bg-slate-100"></span>
+							</div>
+						</div>
+					{/each}
+				</div>
+			{:else if filteredActiveJobs.length === 0}
 				<div class="text-xs text-slate-400 py-8 text-center flex flex-col items-center gap-2">
 					<span>
 						{#if searchQuery}

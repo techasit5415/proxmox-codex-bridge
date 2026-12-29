@@ -29,6 +29,7 @@
 
 	let pathname = $derived(page.url.pathname);
 
+	let isStatusLoading = $derived(status === null);
 	let isRedisOnline = $derived(status?.redisStatus === 'online');
 	let queueWait = $derived(status?.queueLength ?? 0);
 	let queueRun = $derived(status?.processingCount ?? 0);
@@ -106,27 +107,37 @@
 		<!-- Right Telemetry Pills -->
 		<div class="hidden md:flex items-center gap-2 text-xs shrink-0">
 			<!-- Live Queue Indicator -->
-			<a
-				href="/"
-				class="tactile-btn flex items-center gap-1.5 px-2.5 py-1.5 rounded-full border font-mono whitespace-nowrap {isRedisOnline ? (isBusy ? 'bg-amber-50 hover:bg-amber-100/80 border-amber-200 text-amber-800' : 'bg-white hover:bg-slate-50 border-slate-200 text-slate-600') : 'bg-rose-50 border-rose-200 text-rose-700'}"
-				title={isRedisOnline ? `Redis Queue: ${queueWait} waiting, ${queueRun} running` : 'Redis Queue Offline'}
-			>
-				{#if queueRun > 0}
-					<span class="relative flex size-2">
-						<span class="animate-radar absolute inline-flex h-full w-full rounded-full bg-emerald-500 opacity-75"></span>
-						<span class="relative inline-flex rounded-full size-2 bg-emerald-500"></span>
-					</span>
-				{:else}
-					<Layers class="size-3 text-slate-400" strokeWidth={1.75} />
-				{/if}
-				{#if isRedisOnline}
-					<strong class="tabular-nums {queueWait > 0 ? 'text-amber-700' : 'text-slate-700'}">{queueWait}</strong>
-					<span class="text-slate-300">/</span>
-					<strong class="tabular-nums {queueRun > 0 ? 'text-emerald-600' : 'text-slate-400'}">{queueRun}</strong>
-				{:else}
-					<strong class="text-rose-600">Offline</strong>
-				{/if}
-			</a>
+			{#if isStatusLoading}
+				<div
+					class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-full border border-slate-200 bg-white"
+					aria-label="Loading queue status"
+				>
+					<span class="size-3 rounded bg-slate-200"></span>
+					<span class="h-3 w-8 rounded bg-slate-200"></span>
+				</div>
+			{:else}
+				<a
+					href="/"
+					class="tactile-btn flex items-center gap-1.5 px-2.5 py-1.5 rounded-full border font-mono whitespace-nowrap {isRedisOnline ? (isBusy ? 'bg-amber-50 hover:bg-amber-100/80 border-amber-200 text-amber-800' : 'bg-white hover:bg-slate-50 border-slate-200 text-slate-600') : 'bg-rose-50 border-rose-200 text-rose-700'}"
+					title={isRedisOnline ? `Redis Queue: ${queueWait} waiting, ${queueRun} running` : 'Redis Queue Offline'}
+				>
+					{#if queueRun > 0}
+						<span class="relative flex size-2">
+							<span class="animate-radar absolute inline-flex h-full w-full rounded-full bg-emerald-500 opacity-75"></span>
+							<span class="relative inline-flex rounded-full size-2 bg-emerald-500"></span>
+						</span>
+					{:else}
+						<Layers class="size-3 text-slate-400" strokeWidth={1.75} />
+					{/if}
+					{#if isRedisOnline}
+						<strong class="tabular-nums {queueWait > 0 ? 'text-amber-700' : 'text-slate-700'}">{queueWait}</strong>
+						<span class="text-slate-300">/</span>
+						<strong class="tabular-nums {queueRun > 0 ? 'text-emerald-600' : 'text-slate-400'}">{queueRun}</strong>
+					{:else}
+						<strong class="text-rose-600">Offline</strong>
+					{/if}
+				</a>
+			{/if}
 
 			<!-- Cloud Quota Pill -->
 			<a
@@ -139,13 +150,23 @@
 			</a>
 
 			<!-- Compact System Health Pill -->
-			<div
-				class="hidden xl:flex items-center gap-1.5 px-2.5 py-1.5 rounded-full bg-slate-50 border border-slate-200/80 text-slate-600 font-mono cursor-default whitespace-nowrap"
-				title={`Engines: ${status?.codexAuth || 'ChatGPT Plus'} + KMITL GPU\nDisk Free: ${status?.diskFree || 'N/A'} (${status?.diskPercent || 'N/A'})\nRAM: ${status?.memoryUsage || 'N/A'}`}
-			>
-				<span class="size-2 rounded-full {diskPctNum >= 90 ? 'bg-rose-500' : 'bg-emerald-500'}"></span>
-				<span>{status?.memoryUsage ? `RAM ${status.memoryUsage}` : 'System OK'}</span>
-			</div>
+			{#if isStatusLoading}
+				<div
+					class="hidden xl:flex items-center gap-1.5 px-2.5 py-1.5 rounded-full bg-slate-50 border border-slate-200/80"
+					aria-label="Loading system status"
+				>
+					<span class="size-2 rounded-full bg-slate-200"></span>
+					<span class="h-3 w-16 rounded bg-slate-200"></span>
+				</div>
+			{:else}
+				<div
+					class="hidden xl:flex items-center gap-1.5 px-2.5 py-1.5 rounded-full bg-slate-50 border border-slate-200/80 text-slate-600 font-mono cursor-default whitespace-nowrap"
+					title={`Engines: ${status?.codexAuth || 'ChatGPT Plus'} + KMITL GPU\nDisk Free: ${status?.diskFree || 'N/A'} (${status?.diskPercent || 'N/A'})\nRAM: ${status?.memoryUsage || 'N/A'}`}
+				>
+					<span class="size-2 rounded-full {diskPctNum >= 90 ? 'bg-rose-500' : 'bg-emerald-500'}"></span>
+					<span>{status?.memoryUsage ? `RAM ${status.memoryUsage}` : 'System OK'}</span>
+				</div>
+			{/if}
 
 			<a
 				href="https://github.com/techasit5415/proxmox-codex-bridge"

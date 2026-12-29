@@ -184,7 +184,17 @@
 
 			<div class="flex-1 max-h-[460px] overflow-y-auto divide-y divide-slate-100/80">
 				{#if isLoading && files.length === 0}
-					<div class="p-4 text-xs text-slate-400">กำลังโหลดรายการไฟล์...</div>
+					<div class="p-3 flex flex-col gap-2" aria-label="Loading files">
+						{#each [0, 1, 2, 3, 4] as idx (idx)}
+							<div class="flex items-center justify-between gap-2">
+								<div class="flex items-center gap-2 min-w-0">
+									<span class="size-3.5 rounded bg-slate-200 shrink-0"></span>
+									<span class="h-3 rounded bg-slate-200 {idx % 2 === 0 ? 'w-32' : 'w-24'}"></span>
+								</div>
+								<span class="h-2.5 w-8 rounded bg-slate-100 shrink-0"></span>
+							</div>
+						{/each}
+					</div>
 				{:else if filteredFiles.length === 0}
 					<div class="p-4 text-xs text-slate-400">ไม่พบไฟล์ใน Workspace นี้</div>
 				{:else}
@@ -312,7 +322,13 @@
 						<MarkdownRenderer content={fileContent} />
 					</div>
 				{:else if isLoadingContent}
-					<div class="p-6 text-xs text-slate-400">กำลังโหลดเนื้อหาไฟล์...</div>
+					<div class="p-5 flex flex-col gap-2.5" aria-label="Loading file content">
+						<span class="h-3 w-2/3 rounded bg-slate-200"></span>
+						<span class="h-3 w-11/12 rounded bg-slate-100"></span>
+						<span class="h-3 w-5/6 rounded bg-slate-100"></span>
+						<span class="h-3 w-3/4 rounded bg-slate-100"></span>
+						<span class="h-3 w-1/2 rounded bg-slate-200"></span>
+					</div>
 				{:else if contentError}
 					<div class="p-6 text-xs text-rose-700">{contentError}</div>
 				{:else}

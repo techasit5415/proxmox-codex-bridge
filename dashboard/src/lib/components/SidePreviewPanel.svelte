@@ -134,7 +134,12 @@
 				class="w-full h-full border-0 bg-white block"
 			></iframe>
 		{:else if mdLoading}
-			<div class="p-5 text-xs text-slate-400">กำลังโหลดเนื้อหา Markdown...</div>
+			<div class="p-5 flex flex-col gap-3" aria-label="Loading preview">
+				<span class="h-5 w-1/2 rounded bg-slate-200"></span>
+				<span class="h-3 w-full rounded bg-slate-100"></span>
+				<span class="h-3 w-11/12 rounded bg-slate-100"></span>
+				<span class="h-3 w-4/5 rounded bg-slate-100"></span>
+			</div>
 		{:else if mdError}
 			<div class="p-5 text-xs text-rose-700">{mdError}</div>
 		{:else}

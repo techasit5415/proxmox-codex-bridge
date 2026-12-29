@@ -79,7 +79,8 @@
 	// History state
 	let history = $state<TaskRecord[]>([]);
 	let selectedTaskId = $state<string | null>(null);
-	let isLoadingHistory = $state<boolean>(false);
+	let isLoadingHistory = $state<boolean>(true);
+	let isLoadingWorkspaces = $state<boolean>(true);
 
 	let prompt = $state<string>('');
 	let branch = $state<string>('');
@@ -131,6 +132,8 @@
 			}
 		} catch (e) {
 			console.error(e);
+		} finally {
+			isLoadingWorkspaces = false;
 		}
 	}
 
@@ -828,6 +831,7 @@
 				{workspaces} 
 				{activeWs} 
 				{wsDetails} 
+				isLoading={isLoadingWorkspaces}
 				onSelectWorkspace={selectWorkspace} 
 				onOpenClone={() => (showCloneModal = true)} 
 				onDeleteWorkspace={handleDeleteWorkspace}

@@ -7,6 +7,7 @@
 		workspaces: string[];
 		activeWs: string;
 		wsDetails: WorkspaceDetails | null;
+		isLoading?: boolean;
 		onSelectWorkspace: (ws: string) => void;
 		onOpenClone: () => void;
 		onDeleteWorkspace?: (ws: string) => void;
@@ -17,6 +18,7 @@
 		workspaces,
 		activeWs,
 		wsDetails,
+		isLoading = false,
 		onSelectWorkspace,
 		onOpenClone,
 		onDeleteWorkspace,
@@ -116,7 +118,18 @@
 				</div>
 			</div>
 		{:else}
-			<div class="text-[11px] text-slate-400 py-3 text-center">No workspaces found</div>
+			{#if isLoading}
+				<div class="flex flex-col gap-1.5 py-1" aria-label="Loading workspaces">
+					{#each [0, 1, 2] as idx (idx)}
+						<div class="px-2.5 py-2 rounded-xl flex items-center gap-2 border border-transparent">
+							<span class="size-3.5 rounded bg-slate-200 shrink-0"></span>
+							<span class="h-3 rounded bg-slate-200 {idx === 0 ? 'w-28' : idx === 1 ? 'w-36' : 'w-24'}"></span>
+						</div>
+					{/each}
+				</div>
+			{:else}
+				<div class="text-[11px] text-slate-400 py-3 text-center">No workspaces found</div>
+			{/if}
 		{/each}
 	</div>
 
