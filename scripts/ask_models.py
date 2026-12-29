@@ -443,25 +443,28 @@ def main():
             log_print("\n--- [Consensus Final Git Diff] ---")
             log_print(final_sol.get("diff"))
 
-        log_print("\n" + "=" * 60)
-        log_print("🔄 [Peer Review 1: DeepSeek R1 auditing Codex Proposal]")
-        log_print("=" * 60)
-        log_print(extract_clean_body(ds_review) if ds_review else "(No review)")
+        proposals = consensus_data.get("proposals")
+        reviews = consensus_data.get("reviews")
+        if proposals is None:
+            proposals = [
+                {"name": "Codex", "result": codex_prop},
+                {"name": "DeepSeek", "result": deepseek_prop},
+            ]
+            reviews = [
+                {"name": "DeepSeek", "result": {"logs": ds_review}},
+                {"name": "Codex", "result": {"logs": codex_review}},
+            ]
 
-        log_print("\n" + "=" * 60)
-        log_print("🔄 [Peer Review 2: Codex auditing DeepSeek R1 Proposal]")
-        log_print("=" * 60)
-        log_print(extract_clean_body(codex_review) if codex_review else "(No review)")
-
-        log_print("\n" + "=" * 60)
-        log_print("🤖 [Initial Proposal A: OpenAI Codex]")
-        log_print("=" * 60)
-        log_print(extract_clean_body(codex_prop.get("logs", "(No output)")))
-
-        log_print("\n" + "=" * 60)
-        log_print("🧠 [Initial Proposal B: DeepSeek R1]")
-        log_print("=" * 60)
-        log_print(extract_clean_body(deepseek_prop.get("logs", "(No output)")))
+        for title, entries in [("Peer Review", reviews), ("Initial Proposal", proposals)]:
+            for entry in entries or []:
+                state = entry.get("state", "")
+                if entry.get("httpStatus"):
+                    state += f" HTTP {entry['httpStatus']}"
+                log_print("\n" + "=" * 60)
+                log_print(f"[{title}: {entry['name']}] {state}".strip())
+                log_print("=" * 60)
+                logs = (entry.get("result") or {}).get("logs")
+                log_print(extract_clean_body(logs) if logs else "(No output)")
 
     elif provider == "both":
         codex_data = res.get("codex", {})

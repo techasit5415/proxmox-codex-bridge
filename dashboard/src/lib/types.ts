@@ -67,11 +67,21 @@ export interface TaskResult {
 	generatedImages?: string[];
 }
 
+export interface ConsensusEntry {
+	id: string;
+	name: string;
+	state: 'SUCCESS' | 'FAILED' | 'TIMED_OUT' | 'SKIPPED';
+	httpStatus?: number;
+	result?: TaskResult;
+}
+
 export interface ConsensusData {
-	codexProposal: TaskResult;
-	deepseekProposal: TaskResult;
-	codexReviewOfDeepSeek: string;
-	deepseekReviewOfCodex: string;
+	proposals?: ConsensusEntry[];
+	reviews?: ConsensusEntry[];
+	codexProposal?: TaskResult;
+	deepseekProposal?: TaskResult;
+	codexReviewOfDeepSeek?: string;
+	deepseekReviewOfCodex?: string;
 	finalSolution: TaskResult;
 	testEvidence?: TestEvidence;
 }

@@ -25,7 +25,7 @@ export const GET: RequestHandler = async () => {
 				object: 'model',
 				created,
 				owned_by: 'proxmox-codex-bridge',
-				description: 'Dual-Agent Consensus (Codex + DeepSeek R1)'
+				description: 'Multi-Agent Consensus'
 			}
 		]
 	});

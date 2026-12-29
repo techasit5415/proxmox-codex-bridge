@@ -25,7 +25,7 @@ export const GET: RequestHandler = async ({ url }) => {
 
 		for (const item of history) {
 			const providerKey = item.mode === 'consensus'
-				? 'Consensus (Codex + DeepSeek)'
+				? 'Consensus'
 				: item.mode === 'both'
 					? 'Dual Compare'
 					: item.provider || 'Unknown';

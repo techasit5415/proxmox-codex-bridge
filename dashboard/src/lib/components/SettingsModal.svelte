@@ -496,7 +496,7 @@
 
 			<!-- Footer Note -->
 			<div class="border-t border-slate-200 pt-3 flex items-center justify-between text-[11px] text-slate-400">
-				<span>ทุกโมเดลที่บันทึกไว้จะแสดงบนปุ่มเลือกคำสั่ง และสามารถร่วมวง Consensus Loop ได้ทันที</span>
+				<span>โมเดลที่เปิดใช้งานและเลือก Consensus จะได้รับโจทย์ ข้อมูลแนบ และข้อเสนอของโมเดลอื่น โดย Codex จะสรุปผลเสมอ</span>
 				{#if !embedded && onClose}
 					<button 
 						onclick={onClose}
