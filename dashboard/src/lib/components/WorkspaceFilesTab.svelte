@@ -1,6 +1,7 @@
 <script lang="ts">
 	import {
 		FileCode2,
+		FileText,
 		Image as ImageIcon,
 		Globe,
 		RefreshCw,
@@ -13,6 +14,7 @@
 		Code2
 	} from 'lucide-svelte';
 	import ImageLightbox from './ImageLightbox.svelte';
+	import MarkdownRenderer from './MarkdownRenderer.svelte';
 
 	interface WorkspaceFileEntry {
 		path: string;
@@ -20,6 +22,7 @@
 		size: number;
 		mtime: number;
 		isHtml: boolean;
+		isMarkdown?: boolean;
 		isImage: boolean;
 	}
 
@@ -79,8 +82,8 @@
 			}
 			files = Array.isArray(data.files) ? data.files : [];
 			if (files.length > 0 && (!selectedFile || !files.some((f) => f.path === selectedFile?.path))) {
-				const firstHtml = files.find((f) => f.isHtml);
-				selectFile(firstHtml || files[0]);
+				const firstPreview = files.find((f) => f.isHtml) || files.find((f) => f.isMarkdown);
+				selectFile(firstPreview || files[0]);
 			}
 		} catch (e: any) {
 			errorMsg = e?.message || 'โหลดรายการไฟล์ไม่สำเร็จ';
@@ -97,7 +100,7 @@
 			viewMode = 'preview';
 			return;
 		}
-		viewMode = entry.isHtml ? 'preview' : 'code';
+		viewMode = entry.isHtml || entry.isMarkdown ? 'preview' : 'code';
 		await loadFileText(entry);
 	}
 
@@ -192,6 +195,8 @@
 							<div class="flex items-center gap-2 min-w-0">
 								{#if f.isHtml}
 									<Globe class="size-3.5 text-emerald-600 shrink-0" />
+								{:else if f.isMarkdown}
+									<FileText class="size-3.5 text-sky-600 shrink-0" />
 								{:else if f.isImage}
 									<ImageIcon class="size-3.5 text-indigo-500 shrink-0" />
 								{:else}
@@ -217,7 +222,7 @@
 					<span class="font-mono text-xs font-medium text-slate-700 truncate">{selectedFile.path}</span>
 
 					<div class="flex items-center gap-1.5 shrink-0">
-						{#if selectedFile.isHtml}
+						{#if selectedFile.isHtml || selectedFile.isMarkdown}
 							<div class="inline-flex rounded-lg border border-slate-200 bg-white p-0.5 text-[11px]">
 								<button
 									type="button"
@@ -225,7 +230,7 @@
 									class="px-2 py-0.5 rounded-md flex items-center gap-1 cursor-pointer {viewMode === 'preview' ? 'bg-slate-900 text-white font-medium' : 'text-slate-600 hover:text-slate-900'}"
 								>
 									<Eye class="size-3" />
-									<span>Live Preview</span>
+									<span>{selectedFile.isHtml ? 'Live Preview' : 'Preview'}</span>
 								</button>
 								<button
 									type="button"
@@ -236,6 +241,8 @@
 									<span>Code</span>
 								</button>
 							</div>
+						{/if}
+						{#if selectedFile.isHtml}
 							<button
 								type="button"
 								onclick={() => (previewNonce += 1)}
@@ -297,6 +304,10 @@
 							sandbox="allow-scripts allow-forms allow-modals"
 							class="w-full h-[460px] border-0 bg-white"
 						></iframe>
+					</div>
+				{:else if selectedFile.isMarkdown && viewMode === 'preview'}
+					<div class="flex-1 p-5 overflow-auto max-h-[460px] bg-white">
+						<MarkdownRenderer content={fileContent} />
 					</div>
 				{:else if isLoadingContent}
 					<div class="p-6 text-xs text-slate-400">กำลังโหลดเนื้อหาไฟล์...</div>

@@ -9,7 +9,9 @@
 		MessageSquarePlus,
 		CornerDownRight,
 		RotateCcw,
-		ArrowDown
+		ArrowDown,
+		Copy,
+		Check
 	} from 'lucide-svelte';
 	import type {
 		TaskResult,
@@ -50,6 +52,7 @@
 		isExecuting?: boolean;
 		canFollowUp?: boolean;
 		liveTaskId?: string | null;
+		selectedTaskId?: string | null;
 		livePrompt?: string;
 		liveProvider?: string;
 		provider?: ProviderMode;
@@ -82,6 +85,7 @@
 		isExecuting = false,
 		canFollowUp = false,
 		liveTaskId = null,
+		selectedTaskId = null,
 		livePrompt = '',
 		liveProvider = 'codex',
 		provider = $bindable<ProviderMode>('codex'),
@@ -131,6 +135,8 @@
 	let copied = $state<boolean>(false);
 	let showExportMenu = $state<boolean>(false);
 	let copiedSession = $state<boolean>(false);
+	let copiedHandoff = $state<boolean>(false);
+	let copiedId = $state<boolean>(false);
 	let liveAnchorEl = $state<HTMLDivElement | null>(null);
 	let scrollBodyEl = $state<HTMLDivElement | null>(null);
 	let showScrollToBottom = $state<boolean>(false);
@@ -171,11 +177,15 @@
 			sessionThread[sessionThread.length - 1]?.workspace ||
 			''
 	);
+	let resolvedSessionId = $derived(
+		selectedTaskId || sessionThread[sessionThread.length - 1]?.id || liveTaskId || ''
+	);
 
 	function buildSessionMarkdown(): string {
 		const evidence = getTestEvidence();
 		const lines: string[] = [
 			`# Proxmox Codex Bridge — Session Report`,
+			resolvedSessionId ? `- **Session ID:** \`${resolvedSessionId}\`` : '',
 			`- **Date:** ${new Date().toLocaleString()}`,
 			resolvedWorkspace ? `- **Workspace:** \`${resolvedWorkspace}\`` : '',
 			sessionThread.length > 1 ? `- **Turns:** ${sessionThread.length}` : '',
@@ -237,6 +247,36 @@
 		showExportMenu = false;
 	}
 
+	function copySessionId() {
+		if (!resolvedSessionId || !navigator.clipboard) return;
+		navigator.clipboard.writeText(resolvedSessionId).then(() => {
+			copiedId = true;
+			setTimeout(() => (copiedId = false), 1600);
+		}).catch(() => {});
+	}
+
+	function buildGeminiHandoff(): string {
+		const lines = [
+			`รับช่วงงานต่อจาก Proxmox Codex Bridge`,
+			resolvedSessionId ? `- Session ID: ${resolvedSessionId}` : '',
+			resolvedWorkspace ? `- Workspace: ${resolvedWorkspace}` : '',
+			sessionThread.length > 0 ? `- Turns: ${sessionThread.length}` : '',
+			resolvedSessionId
+				? `\nดึงรายละเอียด session + diff จริงด้วยคำสั่ง:\n\`\`\`powershell\npython "$HOME/.gemini/config/ask_models.py" --get ${resolvedSessionId}\n\`\`\``
+				: ''
+		].filter(Boolean);
+		return lines.join('\n');
+	}
+
+	function copyGeminiHandoff() {
+		if (!resolvedSessionId || !navigator.clipboard) return;
+		navigator.clipboard.writeText(buildGeminiHandoff()).then(() => {
+			copiedHandoff = true;
+			setTimeout(() => (copiedHandoff = false), 1800);
+		}).catch(() => {});
+		showExportMenu = false;
+	}
+
 	function submitFollowUp() {
 		const msg = followUpInput.trim();
 		if (!msg || isExecuting || !onFollowUp) return;
@@ -275,7 +315,8 @@
 	}
 
 	function exportReport(format: 'markdown' | 'patch' | 'json') {
-		let filename = `agent-report-${Date.now()}`;
+		const safeId = resolvedSessionId ? resolvedSessionId.replace(/[^a-zA-Z0-9_-]/g, '') : String(Date.now());
+		let filename = `agent-report-${safeId}`;
 		let content = '';
 		let mime = 'text/plain';
 
@@ -286,7 +327,16 @@
 			filename += '.json';
 			mime = 'application/json';
 			content = JSON.stringify(
-				{ singleResult, dualCodex, dualDeepSeek, consensusResult, testEvidence: getTestEvidence(), terminalLogs },
+				{
+					sessionId: resolvedSessionId || null,
+					workspace: resolvedWorkspace || null,
+					singleResult,
+					dualCodex,
+					dualDeepSeek,
+					consensusResult,
+					testEvidence: getTestEvidence(),
+					terminalLogs
+				},
 				null,
 				2
 			);
@@ -400,6 +450,23 @@
 
 		<!-- Compact Single-Line Actions -->
 		<div class="flex items-center gap-1.5 shrink-0">
+			{#if hasActiveOutput && resolvedSessionId}
+				<button
+					type="button"
+					onclick={copySessionId}
+					class="hidden sm:inline-flex text-[11px] font-mono px-2 py-1 rounded-lg bg-white hover:bg-slate-50 border border-slate-200 text-slate-600 items-center gap-1 cursor-pointer whitespace-nowrap"
+					title="คัดลอก Session ID: {resolvedSessionId}"
+				>
+					{#if copiedId}
+						<Check class="size-3 text-emerald-600" />
+						<span class="text-emerald-700">Copied</span>
+					{:else}
+						<Copy class="size-3 text-slate-400" />
+						<span>{resolvedSessionId.length > 14 ? `${resolvedSessionId.slice(0, 12)}…` : resolvedSessionId}</span>
+					{/if}
+				</button>
+			{/if}
+
 			{#if hasActiveOutput && canFollowUp && onStartFollowUpThread}
 				<button
 					type="button"
@@ -437,7 +504,17 @@
 					</button>
 
 					{#if showExportMenu}
-						<div class="absolute right-0 top-9 w-52 bg-white border border-slate-200 rounded-xl shadow-lg py-1 z-50 text-xs">
+						<div class="absolute right-0 top-9 w-56 bg-white border border-slate-200 rounded-xl shadow-lg py-1 z-50 text-xs">
+							{#if resolvedSessionId}
+								<button
+									type="button"
+									onclick={copyGeminiHandoff}
+									class="w-full text-left px-3 py-1.5 hover:bg-indigo-50 text-indigo-700 cursor-pointer flex items-center justify-between font-medium border-b border-slate-100"
+								>
+									<span>{copiedHandoff ? 'Copied Handoff!' : 'Copy Handoff for Gemini'}</span>
+									<span class="text-indigo-400 text-[10px]">ID</span>
+								</button>
+							{/if}
 							<button
 								type="button"
 								onclick={() => exportReport('markdown')}

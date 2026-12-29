@@ -148,8 +148,13 @@
 				return;
 			}
 		}
-		if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
-			onExecute();
+		if (e.isComposing) return;
+		if (e.key === 'Enter' && !e.shiftKey) {
+			e.preventDefault();
+			if (!isExecuting && prompt.trim()) {
+				onExecute();
+			}
+			return;
 		}
 	}
 
@@ -467,6 +472,7 @@
 				type="button"
 				onclick={onExecute}
 				disabled={isExecuting || !prompt.trim()}
+				title="Enter เพื่อส่ง · Shift+Enter เพื่อขึ้นบรรทัดใหม่"
 				class="tactile-btn h-9 px-5 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:bg-slate-200 disabled:text-slate-400 text-white font-medium text-[13px] shadow-sm flex items-center gap-2 cursor-pointer shrink-0 whitespace-nowrap"
 			>
 				{#if isExecuting}
@@ -475,7 +481,7 @@
 				{:else}
 					<Play class="size-3 fill-current" strokeWidth={2} />
 					<span>Run</span>
-					<kbd class="text-[10px] opacity-60 font-mono">⌘↵</kbd>
+					<kbd class="text-[10px] opacity-60 font-mono">↵</kbd>
 				{/if}
 			</button>
 		</div>

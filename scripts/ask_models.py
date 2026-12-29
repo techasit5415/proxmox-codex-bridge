@@ -17,6 +17,7 @@ import mimetypes
 import argparse
 import urllib.request
 import urllib.error
+import urllib.parse
 
 try:
     sys.stdout.reconfigure(encoding='utf-8', line_buffering=True)
@@ -288,6 +289,69 @@ def query_bridge(
         sys.exit(1)
 
 
+def fetch_session_by_id(task_id: str, base_url: str, as_json: bool = False):
+    clean_id = task_id.strip()
+    if not clean_id:
+        log_print("[ERROR] Session/Task ID is required", file=sys.stderr)
+        sys.exit(1)
+
+    url = f"{base_url.rstrip('/')}/api/history?id={urllib.parse.quote(clean_id, safe='')}"
+    req = urllib.request.Request(url, headers=get_headers(), method="GET")
+    try:
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as e:
+        err_body = e.read().decode("utf-8", errors="ignore")
+        if e.code == 404:
+            log_print(f"[ERROR 404] Session/Task '{clean_id}' not found on {base_url}", file=sys.stderr)
+        elif e.code == 401:
+            log_print("[ERROR 401] Unauthorized: Invalid or missing BRIDGE_API_KEY", file=sys.stderr)
+        else:
+            log_print(f"[ERROR {e.code}] {err_body}", file=sys.stderr)
+        sys.exit(1)
+    except urllib.error.URLError as e:
+        log_print(f"[ERROR] Cannot connect to Proxmox Bridge at {url}: {e}", file=sys.stderr)
+        sys.exit(1)
+
+    if as_json:
+        log_print(json.dumps(data, ensure_ascii=False, indent=2))
+        return
+
+    task = data.get("task") or {}
+    thread = data.get("thread") or ([task] if task else [])
+    log_print(f"# Proxmox Codex Bridge — Session Report")
+    log_print(f"- **Session ID:** `{task.get('id', clean_id)}`")
+    if task.get("workspace"):
+        log_print(f"- **Workspace:** `{task.get('workspace')}`")
+    if task.get("timestamp"):
+        log_print(f"- **Timestamp:** {task.get('timestamp')}")
+    log_print(f"- **Turns:** {len(thread)}")
+    log_print("")
+
+    for idx, turn in enumerate(thread, 1):
+        provider = turn.get("provider") or turn.get("mode") or "unknown"
+        status = turn.get("status") or ""
+        turn_id = turn.get("id") or ""
+        header = f"## Turn {idx} — {provider}"
+        if status:
+            header += f" ({status})"
+        if turn_id:
+            header += f" [{turn_id}]"
+        log_print(header)
+        log_print("### User")
+        log_print(turn.get("prompt") or "")
+        log_print("\n### Assistant")
+        answer = turn.get("answer") or extract_clean_body(turn.get("logs") or "(No output)")
+        log_print(answer)
+        diff = turn.get("diff") or ""
+        if diff and diff not in ("(No tracked files modified)", "(No files modified)"):
+            log_print("\n#### Diff")
+            log_print("```diff")
+            log_print(diff)
+            log_print("```")
+        log_print("")
+
+
 def main():
     parser = argparse.ArgumentParser(description="Proxmox Codex Bridge Multi-Agent Runner (Redis Queue, Live Polling & Real File Upload)")
     group = parser.add_mutually_exclusive_group()
@@ -296,6 +360,8 @@ def main():
     group.add_argument("--codex", action="store_true", help="Query Codex (ChatGPT Plus: gpt-6.1-sol) only")
     group.add_argument("--deepseek", action="store_true", help="Query DeepSeek R1 (14b GPU) only")
 
+    parser.add_argument("--get", dest="get_id", default="", help="Fetch an existing session/task by ID (with full thread & diff) from Proxmox Bridge")
+    parser.add_argument("--json", dest="as_json", action="store_true", help="Output raw JSON when used with --get")
     parser.add_argument("--file", "-f", action="append", default=[], help="Attach real local file(s) (PDF, DOCX, Images, Code) to upload to Proxmox Bridge (can be specified multiple times)")
     parser.add_argument("--workspace", default="temp", help="Target workspace or 'temp' for auto temp")
     parser.add_argument("--sync", action="store_true", help="Run synchronously without Redis queue")
@@ -324,8 +390,12 @@ def main():
             log_print(f"  [{marker}] {u}")
         return
 
+    if args.get_id:
+        fetch_session_by_id(args.get_id, get_base_url(args.url), as_json=args.as_json)
+        return
+
     if not args.prompt:
-        parser.error("prompt is required unless --set-url or --list-urls is specified")
+        parser.error("prompt is required unless --get, --set-url, or --list-urls is specified")
 
     if not args.url.endswith("/api/task"):
         args.url = args.url.rstrip("/") + "/api/task"

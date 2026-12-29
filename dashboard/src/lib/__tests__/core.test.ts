@@ -252,6 +252,41 @@ describe('XSS-Safe Markdown Renderer', () => {
 		expect(html).not.toContain('<script>');
 		expect(html).toContain('data-copy-code="1"');
 	});
+
+	it('renders full GFM features (h5/h6, alerts, task lists, nested lists, aligned tables, html preview button)', () => {
+		const md = [
+			'##### หัวข้อย่อย 5',
+			'###### หัวข้อย่อย 6',
+			'> [!WARNING]',
+			'> ระวัง Production',
+			'- [x] เสร็จแล้ว',
+			'- [ ] ยังไม่เสร็จ',
+			'  - ข้อย่อย',
+			'| ซ้าย | กลาง | ขวา |',
+			'| :--- | :---: | ---: |',
+			'| A | B | C |',
+			'```html',
+			'<h1>Hello</h1>',
+			'```',
+			'```svg',
+			'<svg viewBox="0 0 10 10"></svg>',
+			'```'
+		].join('\n');
+
+		const html = renderMarkdownToHtml(md);
+		expect(html).toContain('<h5');
+		expect(html).toContain('<h6');
+		expect(html).toContain('Warning');
+		expect(html).toContain('ระวัง Production');
+		expect(html).toContain('type="checkbox" disabled checked');
+		expect(html).toContain('line-through');
+		expect(html).toContain('ข้อย่อย');
+		expect(html).toContain('text-center');
+		expect(html).toContain('text-right');
+		expect(html).toContain('data-preview-html="1" data-preview-lang="html"');
+		expect(html).toContain('data-preview-html="1" data-preview-lang="svg"');
+		expect(html).not.toContain('<h1>Hello</h1>');
+	});
 });
 
 describe('Codex Built-in Image Harvesting (collectWorkspaceImages)', () => {

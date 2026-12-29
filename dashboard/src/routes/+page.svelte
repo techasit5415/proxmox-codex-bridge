@@ -932,6 +932,7 @@
 				{activeWs}
 				{isExecuting}
 				liveTaskId={activeTaskId}
+				{selectedTaskId}
 				livePrompt={prompt}
 				liveProvider={provider}
 				bind:provider

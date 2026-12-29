@@ -17,6 +17,7 @@ const SKIP_DIRS = new Set([
 
 const IMAGE_EXT = /\.(png|jpe?g|webp|gif|svg)$/i;
 const HTML_EXT = /\.(html?|htm)$/i;
+const MARKDOWN_EXT = /\.(md|markdown|mdx)$/i;
 
 export const GET: RequestHandler = async ({ params }) => {
 	try {
@@ -34,6 +35,7 @@ export const GET: RequestHandler = async ({ params }) => {
 			size: number;
 			mtime: number;
 			isHtml: boolean;
+			isMarkdown: boolean;
 			isImage: boolean;
 		}> = [];
 
@@ -55,6 +57,7 @@ export const GET: RequestHandler = async ({ params }) => {
 							size: stat.size,
 							mtime: stat.mtimeMs,
 							isHtml: HTML_EXT.test(entry.name),
+							isMarkdown: MARKDOWN_EXT.test(entry.name),
 							isImage: IMAGE_EXT.test(entry.name)
 						});
 					}
